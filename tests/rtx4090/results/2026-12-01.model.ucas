@@ -1,0 +1,9 @@
+# measured on the RTX 4090 by tests/gt1030/run.py
+model rtx4090_measured {
+  iadd: 1.02, logic: 3.06, shift: 2.02, imul: 2.02, idiv: 27.49, idivk: 5.42,
+  cmp: 2.06, select: 2.01, minmax: 3.04, bitcnt: 7.44, conv: 3.12,
+  bitcast: 0.00, fadd: 1.00, fmul: 1.00, fdiv: 6.93, fsqrt: 7.98,
+  ftrans: 8.13, fpow: 16.08, f64: 73.83, load: 11.30, branch: 6.83,
+  diverge: 10.76, barrier: 8.05, atomic_shared: 7.32, atomic_global: 89.91,
+  store: 59.87
+}

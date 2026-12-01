@@ -35,6 +35,9 @@ PUSH = ['seed=u32:1', 'k=u32:2654435769', 'k2=u32:5', 'kf=f32:1.0000001', 'kf2=f
 
 COMPUTE_KINDS = ('alu', 'mem', 'branch')
 
+# main()'s options: the device's name and the model's, for report() and model_text()
+ARGS = None
+
 
 def ref_name(test):
     """the fadd every test of a stage is measured against"""
@@ -283,7 +286,7 @@ def price(ops, costs):
 
 def report(man, res, costs, out_dir):
     L = []
-    L.append('# GT 1030 calibration run\n')
+    L.append('# %s calibration run\n' % ARGS.name)
     first = next((r for k, r in res.items() if not k.startswith('_') and r.get('clock_mhz')), {})
     L.append('SM clock after the runs: %s MHz (nvidia-smi). Costs are throughput ratios to fadd in the same run.\n'
              % first.get('clock_mhz'))
@@ -295,7 +298,7 @@ def report(man, res, costs, out_dir):
     if rr and pr and first.get('clock_mhz'):
         ref = rr['ref']
         ipc = 1 / (ref['ns'] * 32 * pr['sm_count'] * first['clock_mhz'] * 1e-3)
-        L.append('fadd: %.3f ns a lane-step, %.2f warp instructions a clock an SM (sm_61 peak 4).\n' % (ref['ns'], ipc))
+        L.append('fadd: %.3f ns a lane-step, %.2f warp instructions a clock an SM (%s).\n' % (ref['ns'], ipc, ARGS.peak))
     src = costs.get('_from', {})
     L.append('\n## Fitted classes\n\n| class | prelude | measured | from test |\n|---|---:|---:|---|\n')
     for c in CLASSES:
@@ -304,8 +307,8 @@ def report(man, res, costs, out_dir):
     for c in sorted(k for k in costs if k not in PRELUDE and k != '_from'):
         L.append('| %s | - | %.2f | %s |\n' % (c, costs[c], src.get(c, '')))
     L.append('\n## Every test\n\nmeasured: cost of one step / fadd. fitted, prelude: the step priced by the fitted '
-             'costs and by the prelude model. B/step: driver binary bytes a step (sm_61 SASS: ~10.7 B an '
-             'instruction). lat: SM clocks a step in one warp.\n\n')
+             'costs and by the prelude model. B/step: driver binary bytes a step (%s). lat: SM clocks a step in '
+             'one warp.\n\n' % ARGS.isa)
     L.append('| test | ops | measured | fitted | prelude | B/step | lat | note |\n|---|---|---:|---:|---:|---:|---:|---|\n')
     for t in man['tests']:
         r = res.get(t['name'])
@@ -377,7 +380,8 @@ def model_text(costs):
             cur = '  '
         cur += p + ', '
     lines.append(cur.rstrip().rstrip(','))
-    return '# measured on the GT 1030 by tests/gt1030/run.py\nmodel gt1030_measured {\n%s\n}\n' % '\n'.join(lines)
+    return '# measured on the %s by tests/gt1030/run.py\nmodel %s {\n%s\n}\n' % (ARGS.name, ARGS.model,
+                                                                                '\n'.join(lines))
 
 
 def main():
@@ -390,10 +394,23 @@ def main():
     ap.add_argument('--tries', type=int, default=3, help='runs of a test whose interval is wide')
     ap.add_argument('--max-rel-err', type=float, default=0.03, help='the interval a test aims at')
     ap.add_argument('--analyse')
+    ap.add_argument('--iters-scale', type=int, default=1,
+                    help='multiply the loop count of each test (not of the latency builds), for a faster GPU')
+    ap.add_argument('--name', default='GT 1030', help='the device, for the report and the model comment')
+    ap.add_argument('--model', default='gt1030_measured', help='the name of the model block')
+    ap.add_argument('--peak', default='sm_61 peak 4', help='the fp32 issue peak, for the report')
+    ap.add_argument('--isa', default='sm_61 SASS: ~10.7 B an instruction',
+                    help='the size of an instruction of machine code, for the report')
     ap.add_argument('--no-io', action='store_true', help='skip the graphics I/O groups')
     ap.add_argument('--io-only', action='store_true', help='only the graphics I/O groups')
     args = ap.parse_args()
+    global ARGS
+    ARGS = args
     man = json.load(open(os.path.join(HERE, 'manifest.json')))
+    # gen.py sizes each loop for the GT 1030 (5.8e8 lane-steps of an fadd's cost): a GPU many times faster
+    # runs that in tens of microseconds, where the dispatch's own jitter is as large as the difference
+    for t in man['tests']:
+        t['iters'] *= args.iters_scale
     if args.analyse:
         args.out = args.analyse
         res = json.load(open(os.path.join(args.out, 'results.json')))

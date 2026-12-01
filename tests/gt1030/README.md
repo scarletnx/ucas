@@ -101,6 +101,11 @@ cd ~/ucas/tests/gt1030
 ./run.py --analyse ~/ucas/work/gt1030/run-...   # re-fit a finished run
 ```
 
+On another GPU, `--name` and `--model` name the device and the model block in the report and in model.ucas,
+and `--peak` and `--isa` give the fp32 issue peak and the size of an instruction for the report's notes. On a
+GPU many times faster than the GT 1030, `--iters-scale N` multiplies the loop count of each test (not of the
+latency builds), so that the A/2A difference is far above the jitter of a dispatch. `../rtx4090` used 32.
+
 Notes:
 
 - Xorg shares this GPU, and the SM clock moves (1.2 to 1.9 GHz). Ratios inside one run are steady; do not
