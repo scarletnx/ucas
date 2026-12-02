@@ -4027,6 +4027,7 @@ anim_setup(struct anim *an, uint32_t var, int dfr, int dfps)
 {
 	int k, c, j, per = 0;
 
+	*an = (struct anim){0};
 	an->var = var;
 	an->n = 1;
 	an->fps = O.fps > 0 ? O.fps : dfps;
