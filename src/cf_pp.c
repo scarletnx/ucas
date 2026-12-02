@@ -1570,6 +1570,29 @@ static const struct {
 	    "#define RTLD_LAZY 1\n#define RTLD_NOW 2\n#define RTLD_GLOBAL 0x100\n"
 	    "#define RTLD_NEXT ((void *)-1L)\n#define RTLD_DEFAULT ((void *)0)\n"},
 	{"sys/sysctl.h", "#include <stddef.h>\n"},
+	{"complex.h",
+	    "#define complex _Complex\n"
+	    "#define _Complex_I ((double _Complex)1.0)\n"
+	    "#define I _Complex_I\n"
+	    "double creal(double _Complex z); double cimag(double _Complex z); "
+	    "double cabs(double _Complex z); double carg(double _Complex z); "
+	    "double _Complex conj(double _Complex z); "
+	    "double _Complex cexp(double _Complex z); "
+	    "double _Complex clog(double _Complex z); "
+	    "double _Complex cpow(double _Complex a, double _Complex b); "
+	    "double _Complex csqrt(double _Complex z); "
+	    "double _Complex csin(double _Complex z); "
+	    "double _Complex ccos(double _Complex z); "
+	    "double _Complex ctan(double _Complex z); "
+	    "double _Complex csinh(double _Complex z); "
+	    "double _Complex ccosh(double _Complex z); "
+	    "double _Complex ctanh(double _Complex z); "
+	    "double _Complex casin(double _Complex z); "
+	    "double _Complex cacos(double _Complex z); "
+	    "double _Complex catan(double _Complex z); "
+	    "float crealf(float _Complex z); float cimagf(float _Complex z); "
+	    "float cabsf(float _Complex z); "
+	    "float _Complex conjf(float _Complex z);\n"},
 	{NULL, NULL}
 };
 /* known_hdr has a bit for each */
@@ -1591,13 +1614,15 @@ static const char builtins_text[] =
     "unsigned __builtin_bswap32(unsigned x); "
     "unsigned long __builtin_bswap64(unsigned long x); "
     "_Bool __builtin_add_overflow(); _Bool __builtin_sub_overflow(); "
-    "_Bool __builtin_mul_overflow(); typedef __int128 __int128_t; "
+    "_Bool __builtin_mul_overflow(); void __builtin_prefetch(const void *p, ...); "
+    "typedef __int128 __int128_t; "
     "typedef unsigned __int128 __uint128_t;\n"
     "#define __builtin_expect(e, c) (e)\n";
 
 static void process(struct reader *r, struct ptbuf *out);
 
 const char *cf_pp_tail;
+const char *cf_pp_incdir;
 
 static void
 include_text(struct reader *r, const char *name, const char *text,
@@ -1697,6 +1722,10 @@ do_include(struct reader *r, struct ptok *t, uint32_t n, struct ptok *at,
 			snprintf(path, sizeof path, "%.*s/%s", (int)(sl - cur), cur,
 			    name);
 		text = read_file(path);
+		if (text == NULL && cf_pp_incdir && name[0] != '/') {
+			snprintf(path, sizeof path, "%s/%s", cf_pp_incdir, name);
+			text = read_file(path);
+		}
 		if (text == NULL) {
 			pp_error(at, "#include \"%s\": cannot read it", name);
 			return;

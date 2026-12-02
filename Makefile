@@ -62,6 +62,7 @@ SRCS+=	mcp.c
 # cfront: C99 in, proved and x86-64-optimised C out (cfront.md)
 SRCS+=	cf_pp.c cf_parse.c cf_lower.c cf_emit.c cf_opt.c cf_check.c cf_cmd.c \
 	cf_bridge.c cf_synth.c cf_macro.c
+cf_opt.o cf_opt.pieo: cf_mopt.inc
 cf_macro.o cf_macro.pieo: cf_arch.inc
 # the x86 side (branch cfront-x86): cost models, intrinsics, vectoriser
 .if exists(${.CURDIR}/src/cfx86.c)

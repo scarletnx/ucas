@@ -2733,6 +2733,8 @@ is_expr_kind(int k)
 	return k <= CA_INIT;
 }
 
+static int try_widemul_expr(uint32_t fn, uint32_t n);
+
 static void
 visit_expr(uint32_t fn, uint32_t n, struct cf_emit *em)
 {
@@ -2745,6 +2747,8 @@ visit_expr(uint32_t fn, uint32_t n, struct cf_emit *em)
 		return;
 	kind = u->A.kind[n];
 	if (!is_expr_kind(kind))
+		return;
+	if (R.o->macro && try_widemul_expr(fn, n))
 		return;
 	v.why = NULL;	/* freed below, also when nothing was lowered */
 	if (ct_is_lowered(u->A.ty[n]) && kind != CA_ID && kind != CA_NUM &&
@@ -3758,9 +3762,11 @@ unsw_own_case(uint32_t sw, uint32_t n)
 }
 
 /* the values s is compared with in [t0, t1]: the cases of the switches on
- * it, and == and != with a constant; *sw: a switch on it was seen */
+ * it, and == and != with a constant; *sw: a switch on it was seen; *cmp:
+ * any constant comparison or truth test was seen */
 static void
-unsw_values(uint32_t s, uint32_t t0, uint32_t t1, struct unsw *U, int *sw)
+unsw_values(uint32_t s, uint32_t t0, uint32_t t1, struct unsw *U, int *sw,
+    int *cmp)
 {
 	struct cf_ast *A = &R.u->A;
 	uint32_t lo, hi, i, j, l2, h2;
@@ -3781,13 +3787,18 @@ unsw_values(uint32_t s, uint32_t t0, uint32_t t1, struct unsw *U, int *sw)
 					unsw_add(U, A->iv[unsw_ord[j]]);
 		} else if (A->kind[n] == CA_BIN && (A->iv[n] == CO_EQ ||
 		    A->iv[n] == CO_NE)) {
-			if (unsw_is(A->a[n], s) && unsw_const(A->b[n], &v))
+			if (unsw_is(A->a[n], s) && unsw_const(A->b[n], &v)) {
+				*cmp = 1;
 				unsw_add(U, v);
-			else if (unsw_is(A->b[n], s) && unsw_const(A->a[n], &v))
+			} else if (unsw_is(A->b[n], s) && unsw_const(A->a[n], &v)) {
+				*cmp = 1;
 				unsw_add(U, v);
+			}
 		} else if ((A->kind[n] == CA_COND || A->kind[n] == CA_IF ||
-		    A->kind[n] == CA_LNOT) && unsw_is(A->a[n], s))
+		    A->kind[n] == CA_LNOT) && unsw_is(A->a[n], s)) {
+			*cmp = 1;
 			unsw_add(U, 0);	/* read as a truth value */
+		}
 	}
 }
 
@@ -3811,29 +3822,52 @@ unsw_written(uint32_t s, uint32_t t0, uint32_t t1)
 	return 0;
 }
 
-/* a function of this file whose parameter k selects: a switch on it or
- * a comparison with a constant, and it is never written there; its
- * values go to U */
+/* a function of this file whose parameter k selects (transitively up to
+ * depth 3): a switch on it or a comparison with a constant, and it is never
+ * written there; its values go to U */
 static int
-unsw_callee(uint32_t call, uint32_t k, struct unsw *U)
+unsw_callee_rec(uint32_t call, uint32_t k, struct unsw *U, uint32_t *seen,
+    int depth)
 {
 	struct cf_unit *u = R.u;
 	struct cf_ast *A = &u->A;
-	uint32_t callee = unsw_strip(A->a[call]), s, fn, ps;
-	int sw = 0, nv0 = U->nv;
+	uint32_t callee = unsw_strip(A->a[call]), s, fn, ps, lo, hi, i, q;
+	int sw = 0, cmp = 0, j, sub = 0;
 
-	if (A->kind[callee] != CA_ID)
+	if (depth >= 3 || A->kind[callee] != CA_ID)
 		return 0;
 	s = (uint32_t)A->iv[callee];
 	fn = u->S.decl[s];
 	if (u->S.kind[s] != CS_FUNC || fn == 0 || A->kind[fn] != CA_FUNC ||
 	    k >= A->d[fn])
 		return 0;
+	for (j = 0; j < depth; j++)
+		if (seen[j] == fn)
+			return 0;
+	seen[depth] = fn;
 	ps = A->lst[A->c[fn] + k];
 	if (u->S.addr_taken[ps] || unsw_written(ps, A->t0[fn], A->t1[fn]))
 		return 0;
-	unsw_values(ps, A->t0[fn], A->t1[fn], U, &sw);
-	return sw || U->nv > nv0;
+	unsw_values(ps, A->t0[fn], A->t1[fn], U, &sw, &cmp);
+	unsw_slice(A->t0[fn], A->t1[fn], &lo, &hi);
+	for (i = lo; i < hi; i++) {
+		uint32_t c = unsw_ord[i];
+		if (A->kind[c] != CA_CALL || !unsw_in(c, A->t0[fn], A->t1[fn]))
+			continue;
+		for (q = 0; q < A->c[c]; q++)
+			if (unsw_is(A->lst[A->b[c] + q], ps) &&
+			    unsw_callee_rec(c, q, U, seen, depth + 1))
+				sub = 1;
+	}
+	return sw || cmp || sub;
+}
+
+static int
+unsw_callee(uint32_t call, uint32_t k, struct unsw *U)
+{
+	uint32_t seen[4];
+
+	return unsw_callee_rec(call, k, U, seen, 0);
 }
 
 /* the loop can be copied: no label, no case of a switch outside it, no
@@ -3914,45 +3948,31 @@ cmp_u32(const void *x, const void *y)
 }
 
 static int
-try_unswitch(uint32_t fn, uint32_t loop, struct cf_emit *em)
+unsw_select(uint32_t fn, uint32_t loop, struct unsw *Ub)
 {
 	struct cf_unit *u = R.u;
 	struct cf_ast *A = &u->A;
-	uint32_t t0 = A->t0[loop], t1 = A->t1[loop], n, from, to, best = NOTOK;
-	uint32_t lo, hi, i;
-	uint32_t *use = NULL;
-	struct unsw U, Ub;
-	struct sbuf out = {0}, ty = {0}, before = {0};
-	struct cf_rewrite *w;
-	int nuse = 0, k, j, hasgoto = 0;
-	char why[200];
+	uint32_t t0 = A->t0[loop], t1 = A->t1[loop], lo, hi, i, n;
+	int hasgoto = 0;
 
-	(void)em;
-	if (!R.o->macro || !cf_span(u, loop, &from, &to) ||
-	    !unsw_copyable(loop))
-		return 0;
 	unsw_slice(A->t0[fn], A->t1[fn], &lo, &hi);
 	for (i = lo; i < hi; i++)
 		if (A->kind[unsw_ord[i]] == CA_LABEL ||
 		    A->kind[unsw_ord[i]] == CA_GOTO)
 			hasgoto = 1;
-	memset(&Ub, 0, sizeof Ub);
-	/* each variable read in the loop as a selector; the one with the
-	 * most values */
+	memset(Ub, 0, sizeof *Ub);
 	unsw_slice(t0, t1, &lo, &hi);
 	for (i = lo; i < hi; i++) {
 		uint32_t s, d, c, q, i2, l2, h2;
-		int sw = 0;
+		int sw = 0, cmp = 0;
+		struct unsw U;
 		n = unsw_ord[i];
 		if (A->kind[n] != CA_ID || !unsw_in(n, t0, t1))
 			continue;
 		s = (uint32_t)A->iv[n];
-		if (s == Ub.sym && Ub.nv)
+		if (s == Ub->sym && Ub->nv)
 			continue;
 		d = u->S.decl[s];
-		/* a parameter, or a local declared before the loop with an
-		 * initializer (read before the loop, it holds a value), in a
-		 * function no goto can jump into */
 		if ((u->S.kind[s] != CS_PARAM && u->S.kind[s] != CS_LOCAL) ||
 		    u->S.addr_taken[s] || (CT.qual[u->S.ty[s]] & CQ_VOLATILE) ||
 		    !ct_is_int(u->S.ty[s]) || cf_is_macro(u, u->S.name[s]))
@@ -3972,9 +3992,8 @@ try_unswitch(uint32_t fn, uint32_t loop, struct cf_emit *em)
 			U.pw = TYW(pt);
 			U.puns = TYK(pt) == K_UINT;
 		}
-		unsw_values(s, t0, t1, &U, &sw);
+		unsw_values(s, t0, t1, &U, &sw, &cmp);
 		U.dispatch = sw;
-		/* the calls that pass it on to a function that decides */
 		unsw_slice(t0, t1, &l2, &h2);
 		for (i2 = l2; i2 < h2; i2++) {
 			c = unsw_ord[i2];
@@ -3985,18 +4004,41 @@ try_unswitch(uint32_t fn, uint32_t loop, struct cf_emit *em)
 				    unsw_callee(c, q, &U))
 					U.dispatch = 1;
 		}
-		if (U.dispatch && !U.over && U.nv > Ub.nv)
-			Ub = U;
+		if (U.dispatch && !U.over && U.nv > Ub->nv)
+			*Ub = U;
 	}
-	if (Ub.nv == 0)
+	if (Ub->nv == 0)
 		return 0;
-	if ((uint64_t)(t1 - t0 + 1) * (uint64_t)(Ub.nv + 1) > UNSW_MAXTOK) {
+	if ((uint64_t)(t1 - t0 + 1) * (uint64_t)(Ub->nv + 1) > UNSW_MAXTOK) {
 		if (R.o->trace)
 			printf("trace: unswitch (line %u): %d copies of %u tokens: "
 			    "over the %d tokens a loop may grow to\n", fn_line(loop),
-			    Ub.nv + 1, t1 - t0 + 1, UNSW_MAXTOK);
+			    Ub->nv + 1, t1 - t0 + 1, UNSW_MAXTOK);
 		return 0;
 	}
+	return 1;
+}
+
+static int
+try_unswitch(uint32_t fn, uint32_t loop, struct cf_emit *em)
+{
+	struct cf_unit *u = R.u;
+	struct cf_ast *A = &u->A;
+	uint32_t t0 = A->t0[loop], t1 = A->t1[loop], n, from, to, best = NOTOK;
+	uint32_t lo, hi, i;
+	uint32_t *use = NULL;
+	struct unsw Ub;
+	struct sbuf out = {0}, ty = {0}, before = {0};
+	struct cf_rewrite *w;
+	int nuse = 0, k, j;
+	char why[200];
+
+	(void)em;
+	if (!R.o->macro || !cf_span(u, loop, &from, &to) ||
+	    !unsw_copyable(loop))
+		return 0;
+	if (!unsw_select(fn, loop, &Ub))
+		return 0;
 	if (!unsw_tyname(u->S.ty[Ub.sym], &ty))
 		return 0;
 	/* the reads of the selector that are text of their own */
@@ -4062,6 +4104,10 @@ try_unswitch(uint32_t fn, uint32_t loop, struct cf_emit *em)
 	return 1;
 }
 
+#include "cf_mopt.inc"
+
+static int mopt_loop_depth;
+
 static void
 visit_stmt(uint32_t fn, uint32_t n, struct cf_emit *em)
 {
@@ -4072,6 +4118,8 @@ visit_stmt(uint32_t fn, uint32_t n, struct cf_emit *em)
 		return;
 	switch (u->A.kind[n]) {
 	case CA_BLOCK:
+		if (R.o->macro)
+			try_monotone_exit_block(fn, n);
 		for (k = 0; k < u->A.b[n]; k++)
 			visit_stmt(fn, u->A.lst[u->A.a[n] + k], em);
 		return;
@@ -4091,29 +4139,41 @@ visit_stmt(uint32_t fn, uint32_t n, struct cf_emit *em)
 	case CA_WHILE:
 		if (loop_hook && loop_hook(R.u, fn, n, em))
 			return;
-		if (try_strlen(fn, n, em) || try_unswitch(fn, n, em))
+		if (try_bitloop(fn, n) || try_strlen(fn, n, em) ||
+		    try_unswitch(fn, n, em))
 			return;
 		visit_expr(fn, u->A.a[n], em);
+		try_alloc_hoist(fn, n, mopt_loop_depth);
+		mopt_loop_depth++;
 		if (!try_body(fn, n, em))
 			visit_stmt(fn, u->A.b[n], em);
+		mopt_loop_depth--;
 		return;
 	case CA_DO:
 		if (try_unswitch(fn, n, em))
 			return;
+		mopt_loop_depth++;
 		visit_stmt(fn, u->A.a[n], em);
+		mopt_loop_depth--;
 		visit_expr(fn, u->A.b[n], em);
 		return;
 	case CA_FOR:
 		if (loop_hook && loop_hook(R.u, fn, n, em))
 			return;
-		if (try_strlen(fn, n, em) || try_vectorise(fn, n, em) ||
-		    try_unswitch(fn, n, em))
+		if (try_bitloop(fn, n) || try_strlen(fn, n, em) ||
+		    try_vectorise(fn, n, em) || try_noalias_unsw(fn, n, em) ||
+		    try_unswitch(fn, n, em) ||
+		    try_trip_spec(fn, n, mopt_loop_depth))
 			return;
 		visit_stmt(fn, u->A.a[n], em);
 		visit_expr(fn, u->A.b[n], em);
 		visit_expr(fn, u->A.c[n], em);
+		try_alloc_hoist(fn, n, mopt_loop_depth);
+		mopt_loop_depth++;
 		if (!try_body(fn, n, em))
 			visit_stmt(fn, u->A.d[n], em);
+		mopt_loop_depth--;
+		try_gather_prefetch(fn, n);
 		return;
 	case CA_SWITCH:
 		visit_expr(fn, u->A.a[n], em);
@@ -4132,7 +4192,9 @@ cmp_repl(const void *x, const void *y)
 {
 	const struct repl *a = x, *b = y;
 
-	return a->from < b->from ? -1 : a->from > b->from;
+	if (a->from != b->from)
+		return a->from < b->from ? -1 : 1;
+	return a->to < b->to ? -1 : a->to > b->to;
 }
 
 int
@@ -4167,6 +4229,7 @@ cf_optimize(struct cf_unit *u, const struct cf_opts *o, struct cf_result *r)
 	R.u = u;
 	R.t0 = clock();
 	R.deadline = o->budget > 0 ? o->budget : 10;
+	mopt_need_stddef = 0;
 	nreps = 0;
 	callsite_domains(u);
 	for (k = 0; k < u->nfn; k++) {
@@ -4179,7 +4242,9 @@ cf_optimize(struct cf_unit *u, const struct cf_opts *o, struct cf_result *r)
 			continue;
 		R.fnstart = ff;
 		cur_fn_index = k;
-		if (!whole_function(fn, &em) || nreps == before)
+		mopt_loop_depth = 0;
+		if (!try_ovf_func(fn) && !try_narrow_ld_buf(fn) &&
+		    (!whole_function(fn, &em) || nreps == before))
 			if (nreps == before)
 				visit_stmt(fn, u->A.a[fn], &em);
 		if (nreps > before && ff < first)
@@ -4196,6 +4261,9 @@ cf_optimize(struct cf_unit *u, const struct cf_opts *o, struct cf_result *r)
 		    u->includes.p : "", "<inttypes.h>") != NULL;
 		if (!has_stdint)
 			sb_puts(&r->out, "#include <stdint.h>\n");
+		if (mopt_need_stddef && strstr(u->includes.p ? u->includes.p : "",
+		    "<stddef.h>") == NULL)
+			sb_puts(&r->out, "#include <stddef.h>\n");
 	}
 	if (R.intrinsics || em.intrin)
 		sb_puts(&r->out, "#include <immintrin.h>\n");

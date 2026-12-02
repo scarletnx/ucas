@@ -178,6 +178,23 @@ ct_bitint(int n, int uns)
 }
 
 static uint32_t
+ct_complex(uint32_t base)
+{
+	uint32_t i;
+
+	base = ct_uq[base];
+	for (i = 0; i < CT.n; i++)
+		if (CT.kind[i] == CT_COMPLEX && CT.base[i] == base &&
+		    CT.qual[i] == 0)
+			return i;
+	i = ct_new(CT_COMPLEX);
+	CT.base[i] = base;
+	CT.size[i] = CT.size[base] * 2;
+	CT.align[i] = CT.align[base];
+	return i;
+}
+
+static uint32_t
 ct_field(uint32_t name, uint32_t ty, uint32_t off)
 {
 	struct cf_types *c = &CT;
@@ -220,7 +237,7 @@ int
 ct_is_arith(uint32_t t)
 {
 	return ct_is_int(t) || (CT.kind[t] >= CT_FLOAT &&
-	    CT.kind[t] <= CT_LDOUBLE);
+	    CT.kind[t] <= CT_LDOUBLE) || CT.kind[t] == CT_COMPLEX;
 }
 
 int
@@ -314,6 +331,17 @@ ct_usual(uint32_t a, uint32_t b)
 	b = ct_uq[b];
 	ka = CT.kind[a];
 	kb = CT.kind[b];
+	if (ka == CT_COMPLEX || kb == CT_COMPLEX) {
+		uint32_t ba = ka == CT_COMPLEX ? CT.base[a] : a;
+		uint32_t bb = kb == CT_COMPLEX ? CT.base[b] : b;
+		int kba = CT.kind[ba], kbb = CT.kind[bb];
+		if (kba == CT_LDOUBLE || kbb == CT_LDOUBLE)
+			return ct_complex(ct_basic(CT_LDOUBLE));
+		if (kba == CT_DOUBLE || kbb == CT_DOUBLE ||
+		    (kba != CT_FLOAT && kbb != CT_FLOAT))
+			return ct_complex(ct_basic(CT_DOUBLE));
+		return ct_complex(ct_basic(CT_FLOAT));
+	}
 	if (ka == CT_LDOUBLE || kb == CT_LDOUBLE)
 		return ct_basic(CT_LDOUBLE);
 	if (ka == CT_DOUBLE || kb == CT_DOUBLE)
@@ -453,6 +481,10 @@ ct_str(struct sbuf *b, uint32_t t, const char *name)
 	else if (CT.kind[t] == CT_SBITINT || CT.kind[t] == CT_UBITINT)
 		sb_printf(b, "%s_BitInt(%lld)", CT.kind[t] == CT_UBITINT ?
 		    "unsigned " : "", (long long)CT.count[t]);
+	else if (CT.kind[t] == CT_COMPLEX)
+		sb_printf(b, "%s _Complex", CT.base[t] != NOTOK &&
+		    CT.kind[CT.base[t]] <= CT_LDOUBLE ?
+		    basic_names[CT.kind[CT.base[t]]] : "double");
 	else if (CT.kind[t] <= CT_LDOUBLE)
 		sb_puts(b, basic_names[CT.kind[t]]);
 	else if (CT.kind[t] == CT_STRUCT || CT.kind[t] == CT_UNION ||
@@ -1628,7 +1660,8 @@ static uint32_t expr(void);
 static void
 decl_spec(struct dspec *d)
 {
-	int nlong = 0, nsigned = 0, nunsigned = 0, base = -1, q = 0, any = 0;
+	int nlong = 0, nsigned = 0, nunsigned = 0, ncomplex = 0;
+	int base = -1, q = 0, any = 0;
 	int64_t bitn = 0;	/* _BitInt(n), or 128 for GNU's __int128 */
 	uint32_t ty = NOTOK;
 
@@ -1677,8 +1710,11 @@ decl_spec(struct dspec *d)
 			continue;
 		}
 		if (accept("unsigned")) { nunsigned = 1; any = 1; continue; }
-		if (accept("_Complex"))
-			perr("_Complex is not supported");
+		if (accept("_Complex")) {
+			ncomplex = 1;
+			any = 1;
+			continue;
+		}
 		if (base < 0 && ty == NOTOK && bitn == 0) {
 			static const char *const bw[] = {"void", "char", "short",
 			    "int", "float", "double", "_Bool", NULL};
@@ -1776,6 +1812,12 @@ decl_spec(struct dspec *d)
 				k = nunsigned ? CT_UINT : CT_INT;
 		}
 		ty = ct_basic(k);
+	}
+	if (ncomplex) {
+		int k = CT.kind[ct_uq[ty]];
+		if (k != CT_FLOAT && k != CT_DOUBLE && k != CT_LDOUBLE)
+			ty = ct_basic(CT_DOUBLE);
+		ty = ct_complex(ty);
 	}
 	d->ty = q ? ct_qual(ty, q) : ty;
 }

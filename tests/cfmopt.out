@@ -1,0 +1,815 @@
+> c optimize cfront/mopt.c nofile macro
+c optimize: 14 functions, 12 rewrites proved (0 exhaustive, 2 by SAT, 4 by algebra, 6 structural) for x86-64-v3
+  estimated cost of the rewritten values on x86-64-v3: 159.0 -> 14.0 cycles
+  u64_mul_gt (line 10): unsigned 64-bit division overflow test as 128-bit multiply
+    proof: algebra (for nonnegative 64-bit integers: x != 0 && y > floor(m / x) iff x * y > m in 128 bits); cost 41.0 -> 4.0
+    before: b != 0 && a > mask / b
+    after:  ((unsigned __int128)(a) * (unsigned __int128)(b) > (unsigned __int128)(mask))
+  add_ovf (line 14): __builtin_add_overflow
+    proof: sat (proved by SAT: 2098 AIG nodes, 992 conflicts); cost 8.0 -> 2.0
+  sub_ovf (line 23): __builtin_sub_overflow
+    proof: sat (proved by SAT: 1846 AIG nodes, 1352 conflicts); cost 8.0 -> 2.0
+  mul_ovf (line 32): __builtin_mul_overflow
+    proof: algebra (exact 64-bit signed multiply overflow across all four sign quadrants); cost 46.0 -> 4.0
+  bit_pop (line 70): Kernighan popcount loop as __builtin_popcountll
+    proof: algebra (u &= u - 1 clears one set bit per step until u == 0); cost 32.0 -> 1.0
+    after:  { r = __builtin_popcountll((unsigned long long)(u)); u = 0; }
+  bit_ctz_from (line 80): trailing-zero scan loop as __builtin_ctzll
+    proof: algebra (first set bit at or above r equals r + ctz(u >> r)); cost 24.0 -> 1.0
+    after:  { unsigned long long cf_m = (unsigned long long)(u) >> (unsigned)(r); if (cf_m) r += __builtin_ctzll(cf_m); }
+  col_eval (line 113): runtime non-overlap guard with 4 restrict pointers and 1 scalarised const structs
+    proof: structural (uintptr_t interval checks prove pairwise disjointness before binding restrict pointers and copying invariant structs; aliased calls take the original loop); cost: eliminates byte-pointer aliasing reloads
+  db_scan (line 156): hoist 3 fresh-alloc pointer fields as restrict locals
+    proof: structural (file-local struct pointer fields assigned only from fresh allocators and invariant across loop); cost: eliminates struct-field reloads
+    before: 
+    after:  { int *restrict cf_h0 = DB.len; int *restrict cf_h1 = DB.off; int *restrict cf_h2 = DB.data; 
+  db_scan (line 166): break once monotone counter uns reaches 2 (values >= 2 skip all post-loop checks)
+    proof: structural (uns starts at 0 and only increments in a side-effect-free loop; after the loop only uns <= 1 is acted on); cost: exits long scans early
+    before: uns++;
+    after:  { uns++; if (uns >= 2) break; }
+  db_scan (line 159): unroll nested search loop for n == 2 and n == 3 with exact exit value of j
+    proof: structural (n is invariant and j is preserved on every break and normal exit; all other n take the original loop); cost: removes back-edge mispredictions on small trips
+  db_scan (line 156): bounds-guarded indirect gather prefetch (+4)
+    proof: structural (guarded by i + 4 < cnt; __builtin_prefetch has no observable effect); cost: hides L2/L3 gather miss latency
+    before: 
+    after:   if ((i) + 4 < (cnt)) { __builtin_prefetch(&(DB.len)[(idx)[(i) + 4]], 0, 1); __builtin_prefetch(&(DB.off)[(idx)[(i) + 4]], 0, 1); }
+  poly_eval (line 196): specialise 3 long-double locals to double for 1 exact value of w
+    proof: structural (every store under those values of w is double-exact (guarded for long-double params); other values and non-double inputs take the original long-double loop); cost: replaces x87 80-bit buffer traffic with SSE2 double
+  u64_mul_gt (line 7): no cheaper form: lowered: 3 inputs, cost 45.8
+  use_ovf (line 50): not lowered: line 50: a parameter that is not an integer or a float (ov)
+  bit_pop (line 65): kept the loop: the cheapest proved form is the loop unrolled (448 operations)
+  bit_ctz_from (line 75): no cheaper form: lowered: 2 inputs, cost 721.0
+  step_op (line 91): not lowered: line 91: a parameter that is not an integer or a float (c)
+  col_eval (line 107): not lowered: line 107: the function does not return an integer or a float
+  db_init (line 131): not lowered: line 131: the function does not return an integer or a float
+  db_val (line 141): not lowered: line 144: a memory access
+  db_scan (line 149): not lowered: line 149: a parameter that is not an integer or a float (idx)
+  narrow_rnd (line 182): not lowered: line 182: a parameter that is not an integer or a float (v)
+  macro rewrite: not done: no entry: no main, and no function whose parameters all have inputs in the contract
+optimised C:
+  /* optimised by ucas cfront for x86-64-v3 (x86-64-v3); every rewrite proved, see the report */
+  #include <stddef.h>
+  /* Macro-mode structural and algebraic rewrites (macro.md).
+   * tests/cfmopt.ucas optimises this file with and without macro. */
+  #include <stdint.h>
+  #include <stdlib.h>
+  
+  /* 1. unsigned 64-bit division overflow -> 128-bit wide multiply */
+  int
+  u64_mul_gt(uint64_t a, uint64_t b, uint64_t mask)
+  {
+  	return ((unsigned __int128)(a) * (unsigned __int128)(b) > (unsigned __int128)(mask));
+  }
+  
+  /* 2. signed 64-bit overflow helpers -> __builtin_{add,sub,mul}_overflow */
+  static int
+  add_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	long cf_r;
+  	if (__builtin_add_overflow(a, b, &cf_r))
+  		return 1;
+  	*r = cf_r;
+  	return 0;
+  }
+  
+  static int
+  sub_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	long cf_r;
+  	if (__builtin_sub_overflow(a, b, &cf_r))
+  		return 1;
+  	*r = cf_r;
+  	return 0;
+  }
+  
+  static int
+  mul_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	long cf_r;
+  	if (__builtin_mul_overflow(a, b, &cf_r))
+  		return 1;
+  	*r = cf_r;
+  	return 0;
+  }
+  
+  int64_t
+  use_ovf(int op, int64_t a, int64_t b, int *ov)
+  {
+  	int64_t r = 0;
+  
+  	if (op == 0)
+  		*ov = add_ovf(a, b, &r);
+  	else if (op == 1)
+  		*ov = sub_ovf(a, b, &r);
+  	else
+  		*ov = mul_ovf(a, b, &r);
+  	return r;
+  }
+  
+  /* 3. bit-count loops -> __builtin_popcountll / __builtin_ctzll */
+  int
+  bit_pop(uint64_t u)
+  {
+  	int r;
+  
+  	{ r = __builtin_popcountll((unsigned long long)(u)); u = 0; }
+  	return r;
+  }
+  
+  int
+  bit_ctz_from(uint64_t u, int r)
+  {
+  	if (u == 0)
+  		return 64;
+  	{ unsigned long long cf_m = (unsigned long long)(u) >> (unsigned)(r); if (cf_m) r += __builtin_ctzll(cf_m); }
+  	return r;
+  }
+  
+  /* 4. runtime non-overlap guard + const struct scalarisation + unswitching */
+  struct cfg {
+  	uint64_t mask;
+  	int shift;
+  };
+  
+  static int64_t
+  step_op(int op, const struct cfg *c, int64_t a, int64_t b, uint8_t *fl)
+  {
+  	switch (op) {
+  	case 0:
+  		*fl = 0;
+  		return (int64_t)(((uint64_t)a + (uint64_t)b) & c->mask);
+  	case 1:
+  		*fl = 0;
+  		return (int64_t)(((uint64_t)a ^ (uint64_t)b) & c->mask);
+  	default:
+  		*fl = 1;
+  		return 0;
+  	}
+  }
+  
+  void
+  col_eval(int op, const struct cfg *c, const int64_t *av, const int64_t *bv,
+      int64_t *ov, uint8_t *of, int n)
+  {
+  	int i;
+  
+  	{ if ((n) > 0 && (c) != 0 && (uintptr_t)(ov) <= (uintptr_t)(ov) + (size_t)(n) * sizeof(*(ov)) && ((uintptr_t)(ov) + (size_t)(n) * sizeof(*(ov)) <= (uintptr_t)(of) || (uintptr_t)(of) + (size_t)(n) * sizeof(*(of)) <= (uintptr_t)(ov)) && ((uintptr_t)(ov) + (size_t)(n) * sizeof(*(ov)) <= (uintptr_t)(bv) || (uintptr_t)(bv) + (size_t)(n) * sizeof(*(bv)) <= (uintptr_t)(ov)) && ((uintptr_t)(ov) + (size_t)(n) * sizeof(*(ov)) <= (uintptr_t)(av) || (uintptr_t)(av) + (size_t)(n) * sizeof(*(av)) <= (uintptr_t)(ov)) && ((uintptr_t)(ov) + (size_t)(n) * sizeof(*(ov)) <= (uintptr_t)(c) || (uintptr_t)(c) + sizeof(*(c)) <= (uintptr_t)(ov)) && (uintptr_t)(of) <= (uintptr_t)(of) + (size_t)(n) * sizeof(*(of)) && ((uintptr_t)(of) + (size_t)(n) * sizeof(*(of)) <= (uintptr_t)(bv) || (uintptr_t)(bv) + (size_t)(n) * sizeof(*(bv)) <= (uintptr_t)(of)) && ((uintptr_t)(of) + (size_t)(n) * sizeof(*(of)) <= (uintptr_t)(av) || (uintptr_t)(av) + (size_t)(n) * sizeof(*(av)) <= (uintptr_t)(of)) && ((uintptr_t)(of) + (size_t)(n) * sizeof(*(of)) <= (uintptr_t)(c) || (uintptr_t)(c) + sizeof(*(c)) <= (uintptr_t)(of))) {
+  	const struct cfg cf_s0 = *(c);
+  	long *restrict cf_w0 = (ov);
+  	unsigned char *restrict cf_w1 = (of);
+  	const long *restrict cf_r0 = (bv);
+  	const long *restrict cf_r1 = (av);
+  	switch (op) {
+  case 0: {
+  for (i = 0; i < n; i++) {
+  		uint8_t f = 0;
+  		cf_w0[i] = step_op(((int)0), (&cf_s0), cf_r1[i], cf_r0[i], &f);
+  		cf_w1[i] = f;
+  	}
+  } break;
+  case 1: {
+  for (i = 0; i < n; i++) {
+  		uint8_t f = 0;
+  		cf_w0[i] = step_op(((int)1), (&cf_s0), cf_r1[i], cf_r0[i], &f);
+  		cf_w1[i] = f;
+  	}
+  } break;
+  default: {
+  for (i = 0; i < n; i++) {
+  		uint8_t f = 0;
+  		cf_w0[i] = step_op(op, (&cf_s0), cf_r1[i], cf_r0[i], &f);
+  		cf_w1[i] = f;
+  	}
+  } break;
+  }
+  } else {
+  	for (i = 0; i < n; i++) {
+  		uint8_t f = 0;
+  		ov[i] = step_op(op, c, av[i], bv[i], &f);
+  		of[i] = f;
+  	}
+  } }
+  }
+  
+  /* 5-8. fresh-alloc hoisting + monotone early exit + trip-count spec + prefetch */
+  struct db {
+  	int *len;
+  	int *off;
+  	int *data;
+  	signed char *as;
+  	int n;
+  };
+  
+  static struct db DB;
+  
+  static void
+  db_init(int n, int m)
+  {
+  	DB.len = calloc((size_t)n, sizeof *DB.len);
+  	DB.off = calloc((size_t)n, sizeof *DB.off);
+  	DB.data = calloc((size_t)m, sizeof *DB.data);
+  	DB.as = calloc((size_t)m, 1);
+  	DB.n = n;
+  }
+  
+  static int
+  db_val(int lit)
+  {
+  	int v = DB.as[lit >> 1];
+  
+  	return v < 0 ? -1 : v ^ (lit & 1);
+  }
+  
+  int
+  db_scan(const int *idx, int cnt)
+  {
+  	int i, j, hits = 0;
+  
+  	if (!DB.len)
+  		db_init(16, 64);
+  	{ int *restrict cf_h0 = DB.len; int *restrict cf_h1 = DB.off; int *restrict cf_h2 = DB.data; for (i = 0; i < cnt; i++) { if ((i) + 4 < (cnt)) { __builtin_prefetch(&(DB.len)[(idx)[(i) + 4]], 0, 1); __builtin_prefetch(&(DB.off)[(idx)[(i) + 4]], 0, 1); }
+  		int c = idx[i], n = cf_h0[c], base = cf_h1[c];
+  		int uns = 0, last = -1, sat = 0;
+  		{ if (n == 2) {
+  	j = 0;
+  	do {
+  		{ {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		} }
+  		j = 1;
+  		{ {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		} }
+  		j = 2;
+  	} while (0);
+  } else if (n == 3) {
+  	j = 0;
+  	do {
+  		{ {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		} }
+  		j = 1;
+  		{ {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		} }
+  		j = 2;
+  		{ {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		} }
+  		j = 3;
+  	} while (0);
+  } else {
+  	for (j = 0; j < n; j++) {
+  			int v = db_val(cf_h2[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				{ uns++; if (uns >= 2) break; }
+  				last = j;
+  			}
+  		}
+  } }
+  		if (sat)
+  			continue;
+  		if (uns == 0)
+  			return c;
+  		if (uns == 1) {
+  			hits += cf_h2[base + last];
+  		}
+  	} }
+  	return hits;
+  }
+  
+  /* 9. exact long-double buffer narrowing under invariant width */
+  static double
+  narrow_rnd(int w, long double v)
+  {
+  	if (w == 32)
+  		return (double)(float)v;
+  	return (double)v;
+  }
+  
+  long double
+  poly_eval(int w, const double *coef, int n, long double x)
+  {
+  	long double v[32], a, b;
+  	int i;
+  
+  	if (w == 32 && (x) == (long double)(double)(x)) {
+  	double cf_d0[32];
+  	double cf_d1;
+  	double cf_d2;
+  	for (i = 0; i < n; i++) {
+  		cf_d1 = i ? cf_d0[i - 1] : x;
+  		cf_d2 = coef[i];
+  		cf_d0[i] = ((int)32) ? narrow_rnd(((int)32), (double)cf_d1 + (double)cf_d2) : cf_d1 + cf_d2;
+  	}
+  	return cf_d0[n - 1];
+  } else {
+  	switch (w) {
+  case 0: {
+  for (i = 0; i < n; i++) {
+  		a = i ? v[i - 1] : x;
+  		b = coef[i];
+  		v[i] = ((int)0) ? narrow_rnd(((int)0), (double)a + (double)b) : a + b;
+  	}
+  } break;
+  case 32: {
+  for (i = 0; i < n; i++) {
+  		a = i ? v[i - 1] : x;
+  		b = coef[i];
+  		v[i] = ((int)32) ? narrow_rnd(((int)32), (double)a + (double)b) : a + b;
+  	}
+  } break;
+  default: {
+  for (i = 0; i < n; i++) {
+  		a = i ? v[i - 1] : x;
+  		b = coef[i];
+  		v[i] = w ? narrow_rnd(w, (double)a + (double)b) : a + b;
+  	}
+  } break;
+  }
+  	return v[n - 1];
+  }
+  }
+> c optimize cfront/mopt.c nofile
+c optimize: 14 functions, 0 rewrites proved (0 exhaustive, 0 by SAT) for x86-64-v3
+  u64_mul_gt (line 7): no cheaper form: lowered: 3 inputs, cost 45.8
+  add_ovf (line 14): not lowered: line 14: a parameter that is not an integer or a float (r)
+  sub_ovf (line 23): not lowered: line 23: a parameter that is not an integer or a float (r)
+  mul_ovf (line 32): not lowered: line 32: a parameter that is not an integer or a float (r)
+  use_ovf (line 50): not lowered: line 50: a parameter that is not an integer or a float (ov)
+  bit_pop (line 65): kept the loop: the cheapest proved form is the loop unrolled (448 operations)
+  bit_ctz_from (line 75): no cheaper form: lowered: 2 inputs, cost 721.0
+  step_op (line 91): not lowered: line 91: a parameter that is not an integer or a float (c)
+  col_eval (line 107): not lowered: line 107: the function does not return an integer or a float
+  db_init (line 131): not lowered: line 131: the function does not return an integer or a float
+  db_val (line 141): not lowered: line 144: a memory access
+  db_scan (line 149): not lowered: line 149: a parameter that is not an integer or a float (idx)
+  narrow_rnd (line 182): not lowered: line 182: a parameter that is not an integer or a float (v)
+  poly_eval (line 190): not lowered: line 190: the function does not return an integer or a float
+optimised C:
+  /* optimised by ucas cfront for x86-64-v3 (x86-64-v3); every rewrite proved, see the report */
+  /* Macro-mode structural and algebraic rewrites (macro.md).
+   * tests/cfmopt.ucas optimises this file with and without macro. */
+  #include <stdint.h>
+  #include <stdlib.h>
+  
+  /* 1. unsigned 64-bit division overflow -> 128-bit wide multiply */
+  int
+  u64_mul_gt(uint64_t a, uint64_t b, uint64_t mask)
+  {
+  	return b != 0 && a > mask / b;
+  }
+  
+  /* 2. signed 64-bit overflow helpers -> __builtin_{add,sub,mul}_overflow */
+  static int
+  add_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b))
+  		return 1;
+  	*r = a + b;
+  	return 0;
+  }
+  
+  static int
+  sub_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b))
+  		return 1;
+  	*r = a - b;
+  	return 0;
+  }
+  
+  static int
+  mul_ovf(int64_t a, int64_t b, int64_t *r)
+  {
+  	if (a == 0 || b == 0) {
+  		*r = 0;
+  		return 0;
+  	}
+  	if (a > 0) {
+  		if (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a)
+  			return 1;
+  	} else {
+  		if (b > 0 ? a < INT64_MIN / b : b < INT64_MAX / a)
+  			return 1;
+  	}
+  	*r = a * b;
+  	return 0;
+  }
+  
+  int64_t
+  use_ovf(int op, int64_t a, int64_t b, int *ov)
+  {
+  	int64_t r = 0;
+  
+  	if (op == 0)
+  		*ov = add_ovf(a, b, &r);
+  	else if (op == 1)
+  		*ov = sub_ovf(a, b, &r);
+  	else
+  		*ov = mul_ovf(a, b, &r);
+  	return r;
+  }
+  
+  /* 3. bit-count loops -> __builtin_popcountll / __builtin_ctzll */
+  int
+  bit_pop(uint64_t u)
+  {
+  	int r;
+  
+  	for (r = 0; u; u &= u - 1)
+  		r++;
+  	return r;
+  }
+  
+  int
+  bit_ctz_from(uint64_t u, int r)
+  {
+  	if (u == 0)
+  		return 64;
+  	while (!(u >> r & 1))
+  		r++;
+  	return r;
+  }
+  
+  /* 4. runtime non-overlap guard + const struct scalarisation + unswitching */
+  struct cfg {
+  	uint64_t mask;
+  	int shift;
+  };
+  
+  static int64_t
+  step_op(int op, const struct cfg *c, int64_t a, int64_t b, uint8_t *fl)
+  {
+  	switch (op) {
+  	case 0:
+  		*fl = 0;
+  		return (int64_t)(((uint64_t)a + (uint64_t)b) & c->mask);
+  	case 1:
+  		*fl = 0;
+  		return (int64_t)(((uint64_t)a ^ (uint64_t)b) & c->mask);
+  	default:
+  		*fl = 1;
+  		return 0;
+  	}
+  }
+  
+  void
+  col_eval(int op, const struct cfg *c, const int64_t *av, const int64_t *bv,
+      int64_t *ov, uint8_t *of, int n)
+  {
+  	int i;
+  
+  	for (i = 0; i < n; i++) {
+  		uint8_t f = 0;
+  		ov[i] = step_op(op, c, av[i], bv[i], &f);
+  		of[i] = f;
+  	}
+  }
+  
+  /* 5-8. fresh-alloc hoisting + monotone early exit + trip-count spec + prefetch */
+  struct db {
+  	int *len;
+  	int *off;
+  	int *data;
+  	signed char *as;
+  	int n;
+  };
+  
+  static struct db DB;
+  
+  static void
+  db_init(int n, int m)
+  {
+  	DB.len = calloc((size_t)n, sizeof *DB.len);
+  	DB.off = calloc((size_t)n, sizeof *DB.off);
+  	DB.data = calloc((size_t)m, sizeof *DB.data);
+  	DB.as = calloc((size_t)m, 1);
+  	DB.n = n;
+  }
+  
+  static int
+  db_val(int lit)
+  {
+  	int v = DB.as[lit >> 1];
+  
+  	return v < 0 ? -1 : v ^ (lit & 1);
+  }
+  
+  int
+  db_scan(const int *idx, int cnt)
+  {
+  	int i, j, hits = 0;
+  
+  	if (!DB.len)
+  		db_init(16, 64);
+  	for (i = 0; i < cnt; i++) {
+  		int c = idx[i], n = DB.len[c], base = DB.off[c];
+  		int uns = 0, last = -1, sat = 0;
+  		for (j = 0; j < n; j++) {
+  			int v = db_val(DB.data[base + j]);
+  			if (v == 1) {
+  				sat = 1;
+  				break;
+  			}
+  			if (v < 0) {
+  				uns++;
+  				last = j;
+  			}
+  		}
+  		if (sat)
+  			continue;
+  		if (uns == 0)
+  			return c;
+  		if (uns == 1) {
+  			hits += DB.data[base + last];
+  		}
+  	}
+  	return hits;
+  }
+  
+  /* 9. exact long-double buffer narrowing under invariant width */
+  static double
+  narrow_rnd(int w, long double v)
+  {
+  	if (w == 32)
+  		return (double)(float)v;
+  	return (double)v;
+  }
+  
+  long double
+  poly_eval(int w, const double *coef, int n, long double x)
+  {
+  	long double v[32], a, b;
+  	int i;
+  
+  	for (i = 0; i < n; i++) {
+  		a = i ? v[i - 1] : x;
+  		b = coef[i];
+  		v[i] = w ? narrow_rnd(w, (double)a + (double)b) : a + b;
+  	}
+  	return v[n - 1];
+  }
+> c optimize cfront/mopt_lib.c nofile macro
+  requires: unspecified evaluation order of two side-effecting operands (line 40, C11 6.5p3): the value may depend on an order C does not fix
+c optimize: 4 functions, 0 rewrites proved (0 exhaustive, 0 by SAT) for x86-64-v3
+  rec_sum (line 15): not lowered: line 18: a memory access
+  luby_like (line 22): kept the loop: the cheapest proved form is the loop unrolled (1525 operations)
+  use_luby (line 37): no cheaper form: lowered: 1 inputs, cost 7144.5
+  cplx_re (line 43): not lowered: line 46: a local of a non-integer type or whose address is taken (z)
+  library: architecture rewrite: pack struct (typedef) by alignment (40 -> 24 bytes; file-local, proved for every input)
+    proof: as stated (structural, proved for every input)
+  macro rewrite: not done: no entry: no main, and no function whose parameters all have inputs in the contract
+optimised C:
+  /* optimised by ucas cfront for x86-64-v3 (x86-64-v3); every rewrite proved, see the report */
+  /* Library-mode macro rewrites: prefix tabulation, struct packing, _Complex. */
+  #include <complex.h>
+  #include <stdint.h>
+  
+  typedef struct {
+  	long a;
+  	long b;
+  	short kind;
+  	char tag;
+  	char flag;
+  } local_rec;
+  
+  static local_rec recs[8];
+  
+  int64_t
+  rec_sum(int i)
+  {
+  	return recs[i & 7].a + recs[i & 7].b + recs[i & 7].tag +
+  	    recs[i & 7].flag + recs[i & 7].kind;
+  }
+  
+  static int
+  luby_like(int x)
+  {
+  	int size, seq;
+  
+  	for (size = 1, seq = 0; size < x + 1; seq++, size = 2 * size + 1)
+  		;
+  	while (size - 1 != x) {
+  		size = (size - 1) >> 1;
+  		seq--;
+  		x = x % size;
+  	}
+  	return 1 << (seq < 20 ? seq : 20);
+  }
+  
+  int
+  use_luby(int n)
+  {
+  	return luby_like(n) + luby_like(n + 1);
+  }
+  
+  double
+  cplx_re(double a, double b)
+  {
+  	double _Complex z = a;
+  	(void)b;
+  	return (double)z;
+  }
+> c optimize cfront/mopt_bitmask.c nofile contract cfront/mopt_bitmask.ucm macro
+c optimize: 2 functions, 2 rewrites proved (2 exhaustive, 0 by SAT) for x86-64-v3
+  estimated cost of the rewritten values on x86-64-v3: 103.0 -> 8.5 cycles
+  is_hex_punct (line 2): a table of 256 values indexed by c
+    proof: exhaustive (exhaustive: 256 inputs); cost 42.5 -> 4.2
+  tok_class (line 11): a table of 256 values indexed by c
+    proof: exhaustive (exhaustive: 256 inputs); cost 60.5 -> 4.2
+  is_hex_punct (line 2): macro rewrite: 1 behaviour over 26 inputs
+    proof: exhaustive over the contract (all 26 inputs run through both programs: translation validation); cost 44.1 -> 1.5 cycles per run (c optimize alone: 12.3)
+    e.g. c = 97: return 1
+optimised C:
+  /* optimised by ucas cfront for x86-64-v3 (x86-64-v3); every rewrite proved, see the report */
+  #include <stdint.h>
+  /* Register-constant bitmask and packed-table macro synthesis. */
+  #if defined(__POPCNT__) || defined(__LZCNT__) || defined(__BMI__)
+  #include <immintrin.h>
+  #endif
+  static const int32_t cf_tab0[256] = {
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 
+  	0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 
+  	0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 
+  };
+  static const int32_t cf_tab1[256] = {
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 1, 2, 2, 2, 1, 2, 0, 0, 1, 0, 0, 
+  	0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 
+  	3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 
+  };
+  int
+  is_hex_punct(unsigned char c)
+  {
+  	/* ucas macro rewrite: 26 inputs, 1 behaviour; see the report */
+  	long ucas_f0 = (long)c;
+  	return (int)(long)((0x1249249UL >> (unsigned)(ucas_f0 - 97L)) & 1UL);
+  }
+  
+  
+  int
+  tok_class(unsigned char c)
+  {
+  	return (int)cf_tab1[((int64_t)((c)))];
+  }
+> c optimize cfront/mopt_bitmask.c nofile contract cfront/mopt_packtab.ucm macro
+c optimize: 2 functions, 2 rewrites proved (2 exhaustive, 0 by SAT) for x86-64-v3
+  estimated cost of the rewritten values on x86-64-v3: 103.0 -> 8.5 cycles
+  is_hex_punct (line 2): a table of 256 values indexed by c
+    proof: exhaustive (exhaustive: 256 inputs); cost 42.5 -> 4.2
+  tok_class (line 11): a table of 256 values indexed by c
+    proof: exhaustive (exhaustive: 256 inputs); cost 60.5 -> 4.2
+  tok_class (line 11): macro rewrite: 1 behaviour over 26 inputs
+    proof: exhaustive over the contract (all 26 inputs run through both programs: translation validation); cost 34.3 -> 1.8 cycles per run (c optimize alone: 12.3)
+    e.g. c = 97: return 1
+optimised C:
+  /* optimised by ucas cfront for x86-64-v3 (x86-64-v3); every rewrite proved, see the report */
+  #include <stdint.h>
+  /* Register-constant bitmask and packed-table macro synthesis. */
+  #if defined(__POPCNT__) || defined(__LZCNT__) || defined(__BMI__)
+  #include <immintrin.h>
+  #endif
+  static const int32_t cf_tab0[256] = {
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 
+  	0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 
+  	0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 
+  };
+  static const int32_t cf_tab1[256] = {
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 1, 2, 2, 2, 1, 2, 0, 0, 1, 0, 0, 
+  	0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 
+  	3, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
+  	0, 0, 0, 0, 
+  };
+  int
+  is_hex_punct(unsigned char c)
+  {
+  	return (int)cf_tab0[((int64_t)((c)))];
+  }
+  
+  int
+  tok_class(unsigned char c)
+  {
+  	/* ucas macro rewrite: 26 inputs, 1 behaviour; see the report */
+  	long ucas_f0 = (long)c;
+  	return (int)(long)((0xfc100100109a9UL >> (((unsigned)(ucas_f0 - 97L)) << 1)) & 3UL);
+  }
+  

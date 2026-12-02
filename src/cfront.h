@@ -294,6 +294,7 @@ enum {
 	/* C23's _BitInt(N) and unsigned _BitInt(N): N in count */
 	CT_SBITINT, CT_UBITINT,
 	CT_VEC,			/* __m128i ... (opaque, by size) */
+	CT_COMPLEX,		/* C99 _Complex (parsed, opaque to lowering) */
 	CT_NKIND
 };
 #define CQ_CONST 1
@@ -424,6 +425,8 @@ uint64_t cf_num_value(const char *buf, char **end);
 /* added: C text preprocessed after the main file as the file
  * "<contract>" (the macro rewrite's models); NULL: none */
 extern const char *cf_pp_tail;
+/* added: extra search directory for quoted #include "..." */
+extern const char *cf_pp_incdir;
 
 /* cf_parse.c: the parser and the type checker */
 int cf_parse(struct cf_unit *u);
@@ -608,6 +611,7 @@ struct cf_opts {
 	long mpoints;
 	int macro_index;
 	int nomacro;		/* not even as a hint */
+	const char *incdir;	/* extra directory for #include "..." */
 };
 
 /* the bridge's engines (option engines all|find,gates,...) */

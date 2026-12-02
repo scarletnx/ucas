@@ -13,9 +13,11 @@ beats what `c optimize` does without it.  The option `macro` applies it
 wherever it is cheaper than the original.
 
 Code: `src/cf_macro.c` (the contract, the interpreter, the synthesis,
-validation), `src/cf_arch.inc` (the architecture rewrites), the commands
-in `src/cf_cmd.c`.  Tests: `tests/cfmacro.ucas`, `tests/cfront/macro*.c`
-and their contracts `macro*.ucm`.
+validation), `src/cf_arch.inc` (the architecture rewrites), `src/cf_mopt.inc`
+(structural and algebraic macro-mode passes), the commands in `src/cf_cmd.c`.
+Tests: `tests/cfmacro.ucas`, `tests/cfunswitch.ucas`, `tests/cfmopt.ucas`,
+`tests/cfront/macro*.c`, `tests/cfront/unswitch.c`, `tests/cfront/mopt*.c`,
+and their contracts `*.ucm`.
 
 ## The whitelist: a contract
 
@@ -110,9 +112,11 @@ are off.  The result is then tested, not proved.  It is shown, but only
    `%ld` and `%s` slots (programming by example's substring and number
    expressions: Gulwani, POPL 2011).  The group itself is chosen the same
    way.
-4. **Two syntheses compete**: decision trees as deep as they come, and
-   tables preferred to deep trees.  Each is validated and the meter
-   picks the cheaper.
+4. **Three syntheses compete**: decision trees as deep as they come,
+   tables preferred to deep trees, and 64-bit register-constant LUTs
+   (single-bit masks for 2-valued functions over span <= 64, and 2-bit /
+   4-bit packed 64-bit constants over spans <= 32 / <= 16).  Each is
+   validated and the meter picks the cheaper.
 5. **Validate.**  The new program is parsed and run by the same
    interpreter on every input of the domain, and its traces must equal
    the original's (translation validation: Pnueli, Siegel, Singerman,
@@ -193,6 +197,9 @@ question (Hawkins et al., PLDI 2011), asked here of finished C.
 | pack | an integer array whose values (as seen) span fewer than 2^k, for k = 1, 2 or 4, is stored in k bits per element (`ucas_pgetK`/`ucas_psetK`, shifts and masks; a local's values biased by their minimum, a global's zero kept). Reads, writes, compound assignments and `++` are rewritten, nested ones inside | validated over the contract |
 | split | hot/cold splitting: the fields accessed less than 1/2, 1/4 or 1/8 as often as the hottest (one candidate per distinct cold set) move to a struct of their own behind a pointer (structure splitting: Chilimbi, Davidson, Larus, PLDI 1999; Hundt et al., CGO 2006). When every object of the struct is an element of one global array, the cold parts are a parallel array whose pointers `main` sets first. When every object comes from malloc or calloc sites (never resized), each such call becomes `ucas_split_alloc_TAG`, which allocates the hot block (sized by the program's own `sizeof`, which shrinks) and takes the cold part from a pool of 256-element chunks, recycled through a free list, so cold parts stay away from hot ones; arrays get a cold block of their own.  The frees of those objects become `ucas_split_free_TAG` | validated over the contract |
 | struct fields | the struct's body is written anew from evidence: narrowed field types (bytes); bit-fields for the fields of small ranges, next to one another; the packing order (only when it shrinks the struct); the hottest fields first; fields by affinity (two fields accessed close together on one object, counted by the runs: Chilimbi, Davidson, Larus, PLDI 1999; Hundt, Mannarswamy, Chakrabarti, CGO 2006). Positional initializers are permuted with the order, and a field whose address is taken keeps its type | validated over the contract |
+| memo cache | a pure 1- or 2-argument integer function whose observed domain exceeds the direct-table box gets a 256-entry direct-mapped L1 software cache in front of the original | exact for every input: cache hit returns the value previously computed for that exact key, miss calls the original |
+| prefix tabulate | (library mode, `macro`) a pure 1-integer-argument loop function in a library is evaluated on `[0, 255]` and given a narrowed `static const` lookup table with the original as fallback outside `[0, 255]` | every entry computed by the interpreter, original outside: exact for every input |
+| pack struct | (library mode, `macro`) a file-local non-escaping struct is reordered by descending field alignment whenever the new layout is strictly smaller | structural: no address-of-field or external ABI exposure, exact for every input |
 
 None of the struct layouts is applied by rule.  A language that always
 reorders (Rust's default layout packs by alignment) can split fields
@@ -213,7 +220,11 @@ meter sees the smaller footprint and the shifts and masks it costs.
 In a file with no `main` (a library) only what is proved for every input
 runs: an enum whose uses are all nominal is re-encoded for each
 classifier of small parameter type, which is rebuilt for the new codes
-and priced over that type.
+and priced over that type; under `macro`, file-local struct alignment
+packing and pure-loop prefix tabulation also compose on top of
+`c optimize`'s output.  `incdir DIR` adds an include search path for
+generated headers, and C99 `_Complex` / `<complex.h>` declarations parse
+opaquely so translation units using them remain optimisable.
 
 The macro rewrite and the architecture rewrites of an entry are
 alternatives: `macro` applies the cheaper one.  `trace` lists every
@@ -233,21 +244,63 @@ evaluation of the loop on each value of its selector (Futamura 1971;
 Jones, Gomard, Sestoft 1993), at the granularity of one loop.
 
 A variable is a selector of a loop when the loop switches on it, or
-passes it to a function of the file that switches on its parameter or
-compares it with a constant; its values are the cases of those switches
-and the constants it is compared with (`==`, `!=`, and 0 where it is read
-as a truth value).  The loop is unswitched on the selector with the most
-values, up to 48, while its copies stay under 30000 tokens.  The proof is
-structural, for every input: the selector is a parameter, or a local
-declared before the loop with an initializer in a function with no
-`goto`; the loop never assigns it, increments it or takes its address,
-and its address is taken nowhere in the function, so in the copy for a
-value it equals that value at every read (C99 6.8.4.2), and every other
-value takes the original loop.  A loop with a label, a case of a switch
-outside it, or a static local is not copied.  The constant is cast to the
-selector's type, so every expression keeps its type.  It runs with
-`macro`, since it trades code size for speed; `trace` says why a loop
-over the size bound is kept.
+passes it (directly or transitively up to depth 3) to a function of the
+file that switches on its parameter or compares it with a constant; its
+values are the cases of those switches and the constants it is compared
+with (`==`, `!=`, and 0 where it is read as a truth value).  The loop is
+unswitched on the selector with the most values, up to 48, while its
+copies stay under 30000 tokens.  The proof is structural, for every
+input: the selector is a parameter, or a local declared before the loop
+with an initializer in a function with no `goto`; the loop never assigns
+it, increments it or takes its address, and its address is taken nowhere
+in the function, so in the copy for a value it equals that value at
+every read (C99 6.8.4.2), and every other value takes the original loop.
+A loop with a label, a case of a switch outside it, or a static local is
+not copied.  The constant is cast to the selector's type, so every
+expression keeps its type.  It runs with `macro`, since it trades code
+size for speed; `trace` says why a loop over the size bound is kept.
+
+## Structural and algebraic macro passes
+
+Under `macro`, `src/cf_mopt.inc` applies nine additional proved
+source-to-source passes targeting patterns baseline LLVM cannot safely
+discharge from local C99 semantics alone:
+
+- **Wide multiply**: unsigned 64-bit `x != 0 && y > m / x` becomes
+  `((unsigned __int128)(y) * (unsigned __int128)(x) > (unsigned __int128)(m))`
+  (algebraic proof; replaces a 64-bit divide with a single multiply).
+- **Overflow builtins**: 64-bit signed `add_ovf` / `sub_ovf` (proved by
+  SAT) and 4-quadrant division `mul_ovf` (proved algebraically) become
+  `__builtin_{add,sub,mul}_overflow`.
+- **Bit loops**: Kernighan popcount (`for (r = 0; u; u &= u - 1) r++;`)
+  and bit-scan (`while (!(u >> r & 1)) r++;`) become
+  `__builtin_popcountll` and `__builtin_ctzll`.
+- **No-alias versioning + struct scalarisation + unswitching**: counted
+  loops writing through a byte pointer (`char` / `uint8_t`, which aliases
+  every object under C99 6.5p7) alongside other pointers or `const struct`
+  pointers get an O(1) `(uintptr_t)` non-overlap and non-null guard,
+  local `const struct` copies, `restrict`-qualified pointers, and
+  composed loop unswitching, with the original loop in the `else` arm.
+- **Fresh-allocation hoisting**: whole-TU analysis of file-local structs
+  whose pointer fields are only assigned from fresh allocators
+  (`malloc`/`calloc`/`realloc`/`xmalloc`/`xcalloc`/`xrealloc`) hoists
+  loop-invariant pointer fields into locals (`restrict` only when no
+  callee accesses the field or its pointee memory is read-only per C99
+  6.7.3.1).
+- **Monotone early exit**: for a side-effect-free loop incrementing a
+  zero-initialised counter `u` whose post-loop statements only act on
+  `u <= K` (K <= 3), inserts `if (u >= K + 1) break;` right after `u++`.
+- **Small-trip-count specialisation**: nested inner search loops with
+  `break` are fully unrolled for the two smallest trip counts (`n == 2, 3`
+  or `n == start, start + 1`), preserving the exact induction variable
+  value on exit and folding interior rewrites into every copy.
+- **Gather prefetch**: bounds-guarded `if (i + 4 < n) __builtin_prefetch(&A[B[i + 4]], 0, 1);`
+  for indirect gather loops `c = B[i]; ... A[c]`.
+- **Exact long-double buffer narrowing**: functions with a local
+  `long double` scratch array whose stores under an invariant selector
+  value are provably `double`-exact (guarded by `x == (long double)(double)x`
+  for any `long double` parameter) get an SSE2 `double` fast path with
+  the original `long double` loop as fallback.
 
 ## Measured
 
@@ -285,6 +338,20 @@ candidate of macro11, macro12 and macro13 (40 of them: narrowed fields,
 bit-fields, orders, bit arrays, structure of arrays with an
 initializer, the dispatcher on a string and an integer) was compiled
 with clang and run on every input of its contract: no difference.
+
+Self-optimisation of ucas itself (base `526ad07c`, 139 of 145 `.c` files
+rewritten automatically under `macro` in an uncommitted scratch tree,
+compiled with Clang 22.1.8, 5 interleaved rounds across 8 workloads,
+wall-time median): total suite time dropped from 78.529 s to 67.741 s
+(-13.74%) at `-O2`, and from 74.321 s to 62.693 s (-15.65%) at
+`-O3 -march=native` (-20.17% Macro `-O3 -march=native` against baseline
+`-O2`).  Per workload at `-O3 -march=native`: `stress1` 8.453 s to
+4.173 s (-50.64%), `approxcert` 9.991 s to 7.596 s (-23.97%),
+`peepproofs` 12.354 s to 9.821 s (-20.50%), `swar` 6.356 s to 5.381 s
+(-15.33%), `approx` 8.780 s to 7.614 s (-13.28%), `identities` 9.152 s
+to 8.801 s (-3.83%), `stoke` +0.13%, `mma_validate` +1.14%.  All
+`--sat-selftest`, `--sort-selftest`, `tests/json/`, `tests/mcp/` and
+`tests/*.ucas` checks matched baseline.
 
 ## Not done
 

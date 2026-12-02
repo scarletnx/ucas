@@ -70,6 +70,8 @@ slurp(const char *path)
 /* the contract's models, preprocessed after the main file */
 static struct sbuf ctail;
 
+static const char *cincdir;
+
 static int
 load(struct cf_unit *u, const char *src, const char *path,
     const struct cf_target *t)
@@ -78,8 +80,10 @@ load(struct cf_unit *u, const char *src, const char *path,
 
 	memset(u, 0, sizeof *u);
 	cf_pp_tail = ctail.p;
+	cf_pp_incdir = cincdir;
 	ok = cf_preprocess(u, path, src, t) && cf_parse(u);
 	cf_pp_tail = NULL;
+	cf_pp_incdir = NULL;
 	if (!ok) {
 		printf("error: %s\n", u->err.p ? u->err.p : "?");
 		rep_error("c_syntax", u->err.p ? u->err.p : "?");
@@ -267,7 +271,9 @@ arch_report(const char *src, const struct cf_arch *a, int apply,
 	    "proved; approx applies it)" : o->macro ? " (not applied: the macro "
 	    "rewrite is cheaper)" : " (a hint: not applied, the option macro "
 	    "applies it)", a->steps);
-	if (a->library)
+	if (a->library && a->points == 0)
+		printf("    proof: as stated (structural, proved for every input)");
+	else if (a->library)
 		printf("    proof: as stated; priced over all %ld values of its "
 		    "parameter; cost %.1f -> %.1f cycles per call", a->points,
 		    a->cost0, a->cost1);
@@ -465,6 +471,7 @@ cfront_run(const char *src, const char *path, const struct cf_opts *o)
 
 	memset(nkind, 0, sizeof nkind);
 	cf_nrequires = 0;
+	cincdir = o->incdir;
 
 	if (o->bench && !o->vectorize && !o->vecstub) {
 		/*
@@ -863,6 +870,16 @@ parse_opts(char *s, struct cf_opts *o, char *file, size_t fn, int *lower)
 				rep_error("c_option", "c: mpoints N (1 .. 16777216)");
 				return 0;
 			}
+		} else if (!strcmp(w, "incdir")) {
+			static char incbuf[512];
+			w = strtok_r(NULL, " \t", &save);
+			if (!w) {
+				printf("error: c: incdir DIR\n");
+				rep_error("c_option", "c: incdir DIR");
+				return 0;
+			}
+			snprintf(incbuf, sizeof incbuf, "%s", w);
+			o->incdir = incbuf;
 		} else if (!strcmp(w, "macro"))
 			o->macro = 1;
 		else if (!strcmp(w, "nomacro"))

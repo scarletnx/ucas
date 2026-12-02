@@ -682,7 +682,7 @@ tcls(uint32_t t)
 	case CT_PTR: return TC_PTR;
 	case CT_ARRAY: case CT_STRUCT: case CT_UNION: return TC_AGG;
 	case CT_FUNC: return TC_FUNC;
-	case CT_LDOUBLE: case CT_VEC: return TC_BAD;
+	case CT_LDOUBLE: case CT_VEC: case CT_COMPLEX: return TC_BAD;
 	case CT_SBITINT: case CT_UBITINT:	/* __int128 is not run */
 		return CT.size[t] > 8 ? TC_BAD : TC_INT;
 	default: return TC_INT;
@@ -4608,13 +4608,16 @@ features(void)
 
 /* a fitted integer: of the points of a group */
 enum { FI_CONST, FI_AFF1, FI_AFF2, FI_QUAD1, FI_TAB1, FI_TABX, FI_CHAIN,
-    FI_TREE };
+    FI_TREE, FI_BITMASK, FI_PACKTAB };
 struct mfit {
 	int kind, f1, f2;
 	int64_t c0, c1, c2;	/* y = c1*f1 + c2*f2 + c0 (AFF2), c2*f1^2 +
 				 * c1*f1 + c0 (QUAD1) */
 	int tab;		/* tables */
 	int64_t tlo;
+	uint64_t mask;		/* FI_BITMASK / FI_PACKTAB: packed 64-bit LUT */
+	int bshift;		/* FI_PACKTAB: 1 (2-bit) or 2 (4-bit) */
+	int64_t v0, v1;		/* FI_BITMASK: two values; FI_PACKTAB: base, slot mask */
 	int nchain;		/* FI_CHAIN: f1 < cut[k] ? val[k] : ... */
 	int64_t cut[8], val[9];
 	int tree;		/* FI_TREE: its root in TR */
@@ -4913,7 +4916,7 @@ fit_core(const uint64_t *pts, const int64_t *y, uint32_t n, struct mfit *m,
 			return 1;
 	}
 	/* a range test: y changes at a few cuts of one feature */
-	if (allow_chain)
+	if (allow_chain && mc_prefer_tab != 2)
 		for (f = 0; f < nft; f++) {
 			int64_t lo = INT64_MAX, hi = INT64_MIN, v;
 			int64_t *byv;
@@ -5068,6 +5071,99 @@ fit_core(const uint64_t *pts, const int64_t *y, uint32_t n, struct mfit *m,
 	}
 	if (!(fl & 4))
 		return 0;
+	/* packed 64-bit register-constant LUT (zero memory loads) */
+	if (mc_prefer_tab == 2) {
+		for (f = 0; f < nft; f++) {
+			int64_t lo = INT64_MAX, hi = INT64_MIN;
+			int64_t ymin = INT64_MAX, ymax = INT64_MIN;
+			int64_t d0 = 0, d1 = 0, vals[64];
+			uint8_t seen[64];
+			int ndist = 0, bad = 0;
+			uint64_t span;
+			if (!feat_ok(f, pts, n))
+				continue;
+			for (i = 0; i < n; i++) {
+				int64_t v = FT[f].v[pts[i]];
+				lo = v < lo ? v : lo;
+				hi = v > hi ? v : hi;
+			}
+			if (hi < lo || (uint64_t)(hi - lo) >= 64)
+				continue;
+			span = (uint64_t)(hi - lo) + 1;
+			memset(seen, 0, sizeof seen);
+			memset(vals, 0, sizeof vals);
+			for (i = 0; i < n && !bad; i++) {
+				uint64_t k = (uint64_t)(FT[f].v[pts[i]] - lo);
+				int64_t yv = y[i];
+				if (seen[k] && vals[k] != yv) {
+					bad = 1;
+					break;
+				}
+				seen[k] = 1;
+				vals[k] = yv;
+				ymin = yv < ymin ? yv : ymin;
+				ymax = yv > ymax ? yv : ymax;
+				if (ndist == 0) {
+					d0 = yv;
+					ndist = 1;
+				} else if (ndist == 1 && yv != d0) {
+					d1 = yv;
+					ndist = 2;
+				} else if (ndist == 2 && yv != d0 && yv != d1)
+					ndist = 3;
+			}
+			if (bad || ndist < 2)
+				continue;
+			if (ndist == 2) {
+				uint64_t mask = 0;
+				uint64_t k;
+				if (d0 > d1) {
+					int64_t tmp = d0;
+					d0 = d1;
+					d1 = tmp;
+				}
+				for (k = 0; k < span; k++)
+					if (seen[k] && vals[k] == d1)
+						mask |= 1ULL << k;
+				m->kind = FI_BITMASK;
+				m->f1 = f;
+				m->tlo = lo;
+				m->mask = mask;
+				m->bshift = 0;
+				m->v0 = d0;
+				m->v1 = d1;
+				return 1;
+			}
+			if ((uint64_t)(ymax - ymin) <= 3 && span <= 32) {
+				uint64_t mask = 0, k;
+				for (k = 0; k < span; k++)
+					if (seen[k])
+						mask |= (uint64_t)(vals[k] - ymin) << (2 * k);
+				m->kind = FI_PACKTAB;
+				m->f1 = f;
+				m->tlo = lo;
+				m->mask = mask;
+				m->bshift = 1;
+				m->v0 = ymin;
+				m->v1 = 3;
+				return 1;
+			}
+			if ((uint64_t)(ymax - ymin) <= 15 && span <= 16) {
+				uint64_t mask = 0, k;
+				for (k = 0; k < span; k++)
+					if (seen[k])
+						mask |= (uint64_t)(vals[k] - ymin) << (4 * k);
+				m->kind = FI_PACKTAB;
+				m->f1 = f;
+				m->tlo = lo;
+				m->mask = mask;
+				m->bshift = 2;
+				m->v0 = ymin;
+				m->v1 = 15;
+				return 1;
+			}
+		}
+	}
 	/* a table over one feature */
 	for (f = 0; f < nft; f++) {
 		int64_t lo = INT64_MAX, hi = INT64_MIN;
@@ -5384,6 +5480,25 @@ fit_c(struct sbuf *o, const struct mfit *m)
 			sb_printf(o, "ucas_f%d < %lldL ? %lldL : ", m->f1,
 			    (long long)m->cut[k], (long long)m->val[k]);
 		sb_printf(o, "%lldL)", (long long)m->val[m->nchain]);
+		break;
+	case FI_BITMASK:
+		if (m->v0 == 0 && m->v1 == 1)
+			sb_printf(o, "(long)((0x%llxUL >> (unsigned)(ucas_f%d - %lldL)) & 1UL)",
+			    (unsigned long long)m->mask, m->f1, (long long)m->tlo);
+		else
+			sb_printf(o, "(((0x%llxUL >> (unsigned)(ucas_f%d - %lldL)) & 1UL) ? %lldL : %lldL)",
+			    (unsigned long long)m->mask, m->f1, (long long)m->tlo,
+			    (long long)m->v1, (long long)m->v0);
+		break;
+	case FI_PACKTAB:
+		if (m->v0 == 0)
+			sb_printf(o, "(long)((0x%llxUL >> (((unsigned)(ucas_f%d - %lldL)) << %d)) & %lldUL)",
+			    (unsigned long long)m->mask, m->f1, (long long)m->tlo,
+			    m->bshift, (long long)m->v1);
+		else
+			sb_printf(o, "((long)((0x%llxUL >> (((unsigned)(ucas_f%d - %lldL)) << %d)) & %lldUL) + %lldL)",
+			    (unsigned long long)m->mask, m->f1, (long long)m->tlo,
+			    m->bshift, (long long)m->v1, (long long)m->v0);
 		break;
 	case FI_TAB1:
 		sb_printf(o, "(long)ucas_t%d[ucas_f%d - %lldL]", m->tab, m->f1,
@@ -6100,7 +6215,8 @@ synth(struct sbuf *pre, struct sbuf *body, struct sbuf *sum, char *why,
 	{
 		static const char *const fk[] = {"constant", "affine", "affine in "
 		    "two inputs", "quadratic", "a table", "a table over the whole "
-		    "input", "a range test", "a decision tree"};
+		    "input", "a range test", "a decision tree", "a bitmask",
+		    "a packed register table"};
 		if (ng > 1)
 			sb_printf(sum, "; the behaviour chosen by %s", fk[gsel.kind]);
 	}
@@ -6200,11 +6316,13 @@ load_unit(struct cf_unit *u, const char *src, const char *path,
 
 	memset(u, 0, sizeof *u);
 	cf_pp_tail = tail;
+	cf_pp_incdir = o->incdir;
 	/* preprocessed for plain x86-64: intrinsics stay behind their
 	 * feature macros and the portable fallbacks are what runs (the
 	 * meter prices with o->t's numbers all the same) */
 	ok = cf_preprocess(u, path, src, plain ? plain : o->t) && cf_parse(u);
 	cf_pp_tail = NULL;
+	cf_pp_incdir = NULL;
 	if (!ok)
 		snprintf(why, wn, "%s", u->err.p ? u->err.p : "a syntax error");
 	return ok;
@@ -6352,13 +6470,14 @@ macro_entry(const char *src, const char *path, const struct cf_opts *o,
 	}
 	features();
 	mc_pfx = o->macro_index;
-	/* two syntheses: decision trees as deep as they come, and tables
-	 * preferred to deep trees; each validated, the meter picks */
+	/* three syntheses: decision trees as deep as they come, tables
+	 * preferred to deep trees, and packed 64-bit register-constant LUTs;
+	 * each validated, the meter picks */
 	{
 		int variant, have = 0;
 		double best = 0;
 		char why0[400] = "";
-		for (variant = 0; variant < 2; variant++) {
+		for (variant = 0; variant < 3; variant++) {
 			char why2[300];
 			double cost = 0;
 			uint32_t s2;

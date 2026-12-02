@@ -1,0 +1,13 @@
+# Macro-mode expanded rewrites (macro.md):
+# 1. wide-multiply, overflow builtins, bitloops, noalias+unswitch,
+#    fresh-alloc hoisting, monotone early exit, trip-count specialisation,
+#    gather prefetch, exact long-double buffer narrowing
+c optimize cfront/mopt.c nofile macro
+# without macro these aggressive rewrites stay off
+c optimize cfront/mopt.c nofile
+# 2. library-mode struct alignment packing, pure-loop prefix tabulation,
+#    and _Complex / <complex.h> parsing
+c optimize cfront/mopt_lib.c nofile macro
+# 3. 64-bit register-constant bitmask and 2-bit packed table synthesis
+c optimize cfront/mopt_bitmask.c nofile contract cfront/mopt_bitmask.ucm macro
+c optimize cfront/mopt_bitmask.c nofile contract cfront/mopt_packtab.ucm macro
