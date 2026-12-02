@@ -825,6 +825,11 @@ cert_verify(void)
 		return ok;
 	}
 
+	/* a goal the miter makes the constant false is refuted without a
+	 * clause (aig_sat returns before the solver), as a constant true
+	 * goal is satisfied above */
+	if (CERT.goal == L_FALSE)
+		return ok;
 	/* a refutation: RUP each clause against the clauses before it */
 	vs = xmalloc((size_t)CERT.nv * sizeof *vs);
 	vv = xmalloc((size_t)CERT.nv);
