@@ -9,6 +9,8 @@ ucas.debug
 *.o
 *.pieo
 .depend*
+# bmake's own mk files (Linux, macOS) write NAME.d beside NAME.o
+*.d
 *.orig
 *.rej
 nlp_words.h

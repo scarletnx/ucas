@@ -134,6 +134,14 @@ CWARNFLAGS+=	-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
 WARNS?=	2
 MK_WERROR=	no
 LDADD+=	-lm
+# glibc and musl show only C99's names under -std=c99, and the sources use
+# POSIX and BSD ones too (M_PI, strdup), which FreeBSD shows by default.
+# _DEFAULT_SOURCE asks a C library for them; FreeBSD ignores it.
+CFLAGS+=	-D_DEFAULT_SOURCE
+# bmake's own mk files (Linux, macOS) know neither CSTD nor CWARNFLAGS
+.if ${.MAKE.OS} != "FreeBSD"
+CFLAGS+=	-std=${CSTD} ${CWARNFLAGS}
+.endif
 
 # nlp.c corrects misspelt words towards the words of its own strings
 CFLAGS+=	-I${.OBJDIR}

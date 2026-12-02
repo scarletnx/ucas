@@ -17,6 +17,13 @@ searches for other implementations.
 
 C99, BSD make, no dependencies beyond libm.
 
+On Linux and macOS, BSD make is bmake with its mk files (bsd.prog.mk):
+a package on most systems, or `boot-strap` from its source.  GNU make
+cannot read the Makefile; GNUmakefile hands its goals to bmake, so `make`
+and `make test` work with either (`BMAKE=/path/to/bmake`, flags in
+`BMAKEFLAGS`).  The Makefile asks glibc and musl for the POSIX and BSD
+names that FreeBSD shows by default (`-D_DEFAULT_SOURCE`).
+
 License: GPL-3.0-or-later (COPYING).  src/snxglslc/ is ScarletNX's GLSL
 compiler, GPL-3.0-or-later as well; it is why ucas is GPLv3.
 
