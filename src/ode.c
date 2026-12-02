@@ -1204,6 +1204,29 @@ cont_sum(const struct func *f, nid n, const struct loopdef *d)
 	return 1;
 }
 
+/* the constants of e worth h or -h (at most max, each once) */
+static int
+h_consts(nid e, double h, nid *c, int nc, int max)
+{
+	double v;
+	int k;
+
+	if (e == 0 || N.op[e] == O_VAR || N.op[e] == O_TABLE)
+		return nc;
+	if (N.op[e] == O_CONST) {
+		if (num_of(e, &v) && fabs(v) == h && nc < max) {
+			for (k = 0; k < nc; k++)
+				if (c[k] == e)
+					return nc;
+			c[nc++] = e;
+		}
+		return nc;
+	}
+	nc = h_consts(N.a[e], h, c, nc, max);
+	nc = h_consts(N.b[e], h, c, nc, max);
+	return h_consts(N.c[e], h, c, nc, max);
+}
+
 /* a loop whose states step by h * g: Euler's method for z' = g */
 static int
 cont_euler(const struct func *f, nid n, const struct loopdef *d)
@@ -1224,7 +1247,8 @@ cont_euler(const struct func *f, nid n, const struct loopdef *d)
 		if (!TY_FP(d->sty[j]))
 			return 0;
 		D[j] = tidy(SUB(d->next[j], sv));
-		if (!hnode && N.op[D[j]] == O_MUL && num_of(N.a[D[j]], &h) && h > 0)
+		/* h * g, or -h * g as 0.01 * (-x) is folded */
+		if (!hnode && N.op[D[j]] == O_MUL && num_of(N.a[D[j]], &h) && h != 0)
 			hnode = N.a[D[j]];
 		else if (!hnode && N.op[D[j]] == O_NEG && N.op[N.a[D[j]]] == O_MUL &&
 		    num_of(N.a[N.a[D[j]]], &h) && h > 0)
@@ -1233,6 +1257,7 @@ cont_euler(const struct func *f, nid n, const struct loopdef *d)
 	if (!hnode || !num_of(N.a[n], &lo))
 		return 0;
 	num_of(hnode, &h);
+	h = fabs(h);
 	eta = var_of(es, sym_cstr("h"), TY_REAL);
 	memset(&S, 0, sizeof S);
 	S.n = d->nst;
@@ -1246,7 +1271,18 @@ cont_euler(const struct func *f, nid n, const struct loopdef *d)
 			return 1;
 		}
 		S.name[j] = d->sname[j];
-		E = xreplace(D[j], hnode, eta);
+		/* h where a step has it: every constant worth h or -h, whatever
+		 * node the parser made of it (a literal, or a folded -h) */
+		{
+			nid hc[8];
+			int nh = h_consts(D[j], h, hc, 0, 8), q;
+			double hv;
+			E = D[j];
+			for (q = 0; q < nh; q++) {
+				num_of(hc[q], &hv);
+				E = xreplace(E, hc[q], hv > 0 ? eta : mk_un(O_NEG, eta));
+			}
+		}
 		if (!guarded_subst(E, es, KR(0), &e0) || !num_of(e0, &v) || v != 0)
 			return 0;
 		if (!guarded_diff(E, es, &g) || !guarded_subst(g, es, KR(0), &g))
