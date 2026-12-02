@@ -42,3 +42,10 @@ Those four keep the parent `rdna2` prices, which also supplies the fusions,
 folds and unmeasured classes.  The fitted block is
 `results/2026-11-16/2026-11-16.model.ucas`, added to the prelude as
 `model vangogh : rdna2`.
+
+The prelude also takes the memory kinds, the subgroup operations and the
+signed division and remainders from the report's extra classes (`x_load_ubo`,
+`x_load_dram`, `x_tex_bilinear`, ...), as `gt1030` maps its own run; `rdna2`
+would otherwise give them the GT 1030's prices.  The float global atomic,
+which ACO refuses, is priced as the measured compare-and-swap, and
+`sg_deriv`, which needs the graphics stages, keeps the parent's price.

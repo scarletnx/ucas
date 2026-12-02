@@ -49,7 +49,7 @@ model gfx90c {
   store_stream: 90.87,
   tex_fetch: 31.70,
   tex_sample: 18.19,
-  tex_sample_f32: 31.34,
+  tex_sample_f32: 89.80,
   dot4x8: none,
   dot4x8sat: none,
   sdot4x8: none,

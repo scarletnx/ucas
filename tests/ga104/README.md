@@ -33,5 +33,10 @@ the classes the corpus does not fit.  The differences from `sm86`'s
 estimates are the point of the measurement: integer add is full rate (1.13,
 not 2), imul 1.70 not 2, integer division 19.26 not 28.5, fp64 61.68 not 64.
 
+The prelude also takes the memory kinds, the subgroup operations and the
+signed division and remainders from the report's extra classes (`x_load_ubo`,
+`x_load_dram`, `x_tex_bilinear`, ...), as `gt1030` maps its own run.  `sm86`
+would otherwise give them the GT 1030's prices.
+
 The fitted block is `results/2026-11-16/2026-11-16.model.ucas`, added to the
 prelude as `model ga104 : sm86`.

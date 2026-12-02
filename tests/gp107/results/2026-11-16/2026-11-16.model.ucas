@@ -50,7 +50,7 @@ model gp107 {
   store_stream: 87.57,
   tex_fetch: 57.19,
   tex_sample: 21.82,
-  tex_sample_f32: 33.46,
+  tex_sample_f32: 66.02,
   dot4x8: none,
   dot4x8sat: none,
   sdot4x8: none,

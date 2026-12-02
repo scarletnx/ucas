@@ -2661,7 +2661,7 @@ static const char prelude[] =
      "  store_stream: 58.72,\n"
      "  tex_fetch: 15.03,\n"
      "  tex_sample: 17.38,\n"
-     "  tex_sample_f32: 31.89,\n"
+     "  tex_sample_f32: 88.60,\n"
      "  dot4x8: none,\n"
      "  dot4x8sat: none,\n"
      "  sdot4x8: none,\n"
@@ -2728,7 +2728,7 @@ static const char prelude[] =
      "  store_stream: 90.87,\n"
      "  tex_fetch: 31.70,\n"
      "  tex_sample: 18.19,\n"
-     "  tex_sample_f32: 31.34,\n"
+     "  tex_sample_f32: 89.80,\n"
      "  dot4x8: none,\n"
      "  dot4x8sat: none,\n"
      "  sdot4x8: none,\n"
@@ -2796,7 +2796,7 @@ static const char prelude[] =
      "  store_stream: 87.57,\n"
      "  tex_fetch: 57.19,\n"
      "  tex_sample: 21.82,\n"
-     "  tex_sample_f32: 33.46,\n"
+     "  tex_sample_f32: 66.02,\n"
      "  dot4x8: none,\n"
      "  dot4x8sat: none,\n"
      "  sdot4x8: none,\n"
@@ -2829,13 +2829,34 @@ static const char prelude[] =
      * zero and bitcast at zero: both keep sm86's prices, a branch's cost
      * being absorbed by the other classes in the fit.  Latencies in SM
      * clocks are in the test report.
+     *
+     * The memory kinds, the subgroup operations and the signed division
+     * and remainders are this run's too (sm86 carries gt1030's, measured
+     * on another GPU), mapped as gt1030 maps its own run: load_stream and
+     * store_stream the DRAM-bound streams, bank_conflict each address
+     * after the first of the 32-way conflict ((125.02 - 7.62) / 31),
+     * tex_sample and tex_sample_f32 the rgba8 and rgba32f bilinear reads,
+     * sg_deriv the quad exchange of frag_dfdx, and sdiv, sdivk, irem and
+     * iremk the sdiv, sdiv by 7, umod and umod by 7 tests less their add.
+     * The ballot fits below zero (-0.03) and is priced 0.
      */
     "model ga104 : sm86 {\n"
     "  iadd: 1.13, logic: 2.70, shift: 1.93, imul: 1.70, idiv: 19.26, idivk: 4.12,\n"
     "  cmp: 1.30, select: 2.27, minmax: 2.48, bitcnt: 5.75, conv: 2.48,\n"
     "  fadd: 1, fmul: 0.99, fdiv: 5.85, fsqrt: 6.79, ftrans: 6.79, fpow: 13.75,\n"
     "  f64: 61.68, load: 8.94, diverge: 10.26, barrier: 2.94,\n"
-    "  atomic_shared: 7.72, atomic_global: 48.24, store: 34.48\n"
+    "  atomic_shared: 7.72, atomic_global: 48.24, store: 34.48,\n"
+    "  sdiv: 22.04, sdivk: 18.02, irem: 20.28, iremk: 5.80,\n"
+    "  load_shared: 7.62, store_shared: 7.55, bank_conflict: 3.79,\n"
+    "  load_ubo: 25.05, load_ubo_div: 534.82,\n"
+    "  load_stream: 142.75, store_stream: 79.62,\n"
+    "  atomic_shared_same: 108.81, atomic_shared_f: 22.53,\n"
+    "  atomic_global_f: 216.47, atomic_global_64: 354.77,\n"
+    "  atomic_global_cas: 253.80, atomic_global_stream: 231.57,\n"
+    "  tex_fetch: 21.27, tex_sample: 41.89, tex_sample_f32: 70.72,\n"
+    "  image_load: 19.49,\n"
+    "  sg_ballot: 0, sg_vote: 0.55, sg_add: 26.06, sg_shuffle: 6.88,\n"
+    "  sg_scan: 41.15, sg_deriv: 6.98\n"
     "}\n"
     /*
      * AMD VANGOUGH (Steam Deck, gfx10.3 / RDNA2), measured through
@@ -2850,13 +2871,35 @@ static const char prelude[] =
      * zero because the LOP3/BMI fusions absorb them; they keep rdna2's
      * prices, as do branch and bitcast.  Latencies in SM clocks are in
      * the test report.
+     *
+     * The memory kinds, the subgroup operations and the signed division
+     * and remainders are from the run's report
+     * (tests/vangogh/results/2026-11-16), not rdna2's, which carries
+     * gt1030's, measured on another GPU.  They are
+     * mapped as gt1030 maps its own run (see ga104).  bank_conflict is
+     * (62.98 - 0.58) / 31 for the test's 32 lanes on one bank; a shared
+     * store fits below zero (-0.43) and is priced 0.  The float global
+     * atomic is not measured (ACO refuses it): it is priced as this
+     * run's compare-and-swap, the loop it would be.  sg_deriv needs the
+     * graphics stages and keeps the parent's price.
      */
     "model vangogh : rdna2 {\n"
     "  iadd: 0.93, shift: 1.00, imul: 3.94, idiv: 33.37, idivk: 6.92,\n"
     "  cmp: 1.05, select: 0.95, minmax: 1.08, conv: 1.01,\n"
     "  fadd: 1, fmul: 1.00, fdiv: 3.68, fsqrt: 3.94, ftrans: 3.96, fpow: 4.06,\n"
     "  f64: 15.96, load: 4.44, diverge: 1.29, barrier: 6.58,\n"
-    "  atomic_shared: 8.70, atomic_global: 17.61, store: 18.71\n"
+    "  atomic_shared: 8.70, atomic_global: 17.61, store: 18.71,\n"
+    "  sdiv: 39.52, sdivk: 7.01, irem: 31.94, iremk: 12.69,\n"
+    "  load_shared: 0.58, store_shared: 0, bank_conflict: 2.01,\n"
+    "  load_ubo: 0.16, load_ubo_div: 7.23,\n"
+    "  load_stream: 27.85, store_stream: 27.25,\n"
+    "  atomic_shared_same: 30.51, atomic_shared_f: 187.99,\n"
+    "  atomic_global_f: 128.24, atomic_global_64: 224.39,\n"
+    "  atomic_global_cas: 128.24, atomic_global_stream: 114.98,\n"
+    "  tex_fetch: 9.82, tex_sample: 15.06, tex_sample_f32: 30.38,\n"
+    "  image_load: 9.57,\n"
+    "  sg_ballot: 1.44, sg_vote: 0.42, sg_add: 10.82, sg_shuffle: 12.13,\n"
+    "  sg_scan: 13.63\n"
     "}\n"
     /*
      * ARM Mali-G715 (Pixel 9, Tensor G4, Valhall) through SPIR-V,

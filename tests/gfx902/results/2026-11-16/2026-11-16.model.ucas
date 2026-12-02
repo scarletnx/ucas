@@ -48,7 +48,7 @@ model gfx902 {
   store_stream: 58.72,
   tex_fetch: 15.03,
   tex_sample: 17.38,
-  tex_sample_f32: 31.89,
+  tex_sample_f32: 88.60,
   dot4x8: none,
   dot4x8sat: none,
   sdot4x8: none,
