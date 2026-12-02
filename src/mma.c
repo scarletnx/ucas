@@ -842,9 +842,13 @@ dotw(struct bld *b, int acc, int x, int y)
 		b->p->ndot2++;
 		return emit(b, I_DOT2, VF, x, y, acc);
 	}
-	for (h = 0; h < 2; h++)
-		acc = fma1(b, acc, b->p->in[x].vt == VW ? unpack(b, x, h) : x,
-		    b->p->in[y].vt == VW ? unpack(b, y, h) : y);
+	for (h = 0; h < 2; h++) {
+		/* x's half, then y's: as arguments of one call the two
+		 * unpacks would be emitted in an order C leaves open */
+		int hx = b->p->in[x].vt == VW ? unpack(b, x, h) : x;
+		int hy = b->p->in[y].vt == VW ? unpack(b, y, h) : y;
+		acc = fma1(b, acc, hx, hy);
+	}
 	return acc;
 }
 
@@ -1831,6 +1835,16 @@ rnd_half(uint64_t *st, int e)
 	    (r >> 8 & 1023));
 }
 
+/* two random f16 in a word, the low one drawn first (in one expression
+ * the two draws would come in an order C leaves to the compiler) */
+static uint32_t
+rnd_half2(uint64_t *st, int e)
+{
+	uint32_t lo = rnd_half(st, e);
+
+	return lo | rnd_half(st, e) << 16;
+}
+
 static double
 gamma_n(int h)
 {
@@ -1856,15 +1870,15 @@ check(const struct mplan *p, const struct shape *s, int n, uint64_t seed,
 	for (it = 0; it < n; it++) {
 		for (l = 0; l < ML; l++) {
 			for (r = 0; r < s->na; r++)
-				A[l][r] = rnd_half(&st, e) | rnd_half(&st, e) << 16;
+				A[l][r] = rnd_half2(&st, e);
 			for (r = 0; r < s->nb; r++)
-				B[l][r] = rnd_half(&st, e) | rnd_half(&st, e) << 16;
+				B[l][r] = rnd_half2(&st, e);
 			for (r = 0; r < s->nc; r++)
 				if (s->f32) {
 					float f = h2f(rnd_half(&st, e)) * 4.0f;
 					memcpy(&C[l][r], &f, 4);
 				} else
-					C[l][r] = rnd_half(&st, e) | rnd_half(&st, e) << 16;
+					C[l][r] = rnd_half2(&st, e);
 		}
 		run(p, s, A, B, C, D);
 		for (r = 0; r < s->M; r++)

@@ -1517,10 +1517,13 @@ against_eval(int verbose)
 			int bits = ts[i % 4], sg = (i >> 2) & 1, wi = (i >> 3) % 3;
 			int w = wi == 0 ? 16 : wi == 1 ? 32 : 64;
 			uint64_t m = bits == 64 ? ~0ULL : (1ULL << bits) - 1;
-			uint64_t v = i < 12 ? (1ULL << 60) + (1ULL << 36) + 1 :
-			    rng(&seed) >> (rng(&seed) % 64);
+			uint64_t v = (1ULL << 60) + (1ULL << 36) + 1;
 			ty_t ti = TY(sg ? K_SINT : K_UINT, bits);
 			int64_t sv;
+			if (i >= 12) {	/* the value, then its shift: in that order */
+				v = rng(&seed);
+				v >>= rng(&seed) % 64;
+			}
 			v &= m;
 			sv = sg && bits < 64 && (v >> (bits - 1) & 1) ?
 			    (int64_t)(v | ~m) : (int64_t)v;

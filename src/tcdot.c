@@ -298,7 +298,10 @@ tcdot_report(int n, int samples, uint64_t seed, int cancel)
 			pa[i] = f16v(ha);
 			pb[i] = f16v(hb);
 		}
-		c = ldexp((double)(rnd() & 0xffffff), (int)(rnd() % 40) - 40);
+		/* the significand, then the exponent (as arguments of one call
+		 * the two draws would come in an order C leaves open) */
+		c = (double)(rnd() & 0xffffff);
+		c = ldexp(c, (int)(rnd() % 40) - 40);
 		if (cancel && n >= 2) {
 			/* a sum that cancels: the last product undoes the first */
 			pa[n - 1] = -pa[0];

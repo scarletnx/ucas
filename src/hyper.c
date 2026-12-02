@@ -2368,6 +2368,25 @@ hrand(void)
 	return (double)(hrng >> 11) / 9007199254740992.0;
 }
 
+/* a point of the square [-2, 2] x [-2, 2], the real part drawn first (in
+ * one expression the two draws would come in an order C leaves open) */
+static cplx
+hrand_square(void)
+{
+	double re = 4 * hrand() - 2;
+
+	return re + I * (4 * hrand() - 2);
+}
+
+/* a point at radius 0.5..5, the radius drawn first, then the angle */
+static cplx
+hrand_ring(void)
+{
+	double r = 4.5 * hrand() + 0.5;
+
+	return r * cexp(2 * M_PI * I * hrand());
+}
+
 /* f' at z by central differences along 1 and along i */
 static int
 fz_cr(cplx z, cplx *fx, cplx *fy)
@@ -2519,7 +2538,7 @@ cr_test(int *n, cplx *wz, cplx *wx, cplx *wy, double *maxd)
 	*maxd = 0;
 	hrng = 0x9e3779b97f4a7c15ULL;
 	for (j = 0; j < 200 && *n < 64; j++) {
-		cplx z = (4 * hrand() - 2) + I * (4 * hrand() - 2), fx, fy, w;
+		cplx z = hrand_square(), fx, fy, w;
 		double d, s;
 		if (j < 2)
 			z = j == 0 ? 0.5 + 0.25 * I : -0.75 + 1.25 * I;
@@ -2593,7 +2612,7 @@ cmd_holo(struct func *f, int deriv)
 			hp_build(&DP, &d, 1, 2, f->np);
 			hrng = 12345;
 			for (j = 0; j < 64; j++) {
-				cplx z = (4 * hrand() - 2) + I * (4 * hrand() - 2), fx, fy;
+				cplx z = hrand_square(), fx, fy;
 				double o[2], s, dd;
 				memcpy(fp_in, fp_in, 0);
 				if (!fz_cr(z, &fx, &fy))
@@ -2702,7 +2721,7 @@ poly_of(cplx *c, int maxdeg)
 	}
 	hrng = 777;
 	for (k = 0; k < 8; k++) {
-		cplx z = (4.5 * hrand() + 0.5) * cexp(2 * M_PI * I * hrand()), p = 0;
+		cplx z = hrand_ring(), p = 0;
 		double sc = 0;
 		if (!fz(z, &w))
 			return -1;
