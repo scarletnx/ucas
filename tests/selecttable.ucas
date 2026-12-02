@@ -25,9 +25,9 @@ model mulcheap : gt1030 { imul: 1 }
 use mulcheap
 find k5 1
 use gt1030
-# ten values: 4-bit entries need a u64, which gt1030 prices as a u32 (and
-# the cheapest u32 comes too); a model that prices a 64-bit shift dearer
-# takes the 3-bit entries in a u32
+# ten values: 4-bit entries need a u64, whose shift gt1030 prices at 64
+# bits, so the 3-bit entries in a u32 are cheaper, and more so where a
+# model prices that shift dearer still
 k10(c: u32) = (c % 10) == 0 ? 6 : ((c % 10) == 1 ? 2 : ((c % 10) == 7 ? 7 : ((c % 10) == 3 ? 4 : 5)))
 find k10 1
 model dear64 : gt1030 { shift64: 6 }

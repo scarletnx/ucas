@@ -354,7 +354,7 @@ find days: 12 points, computing in u8, costs from gt1030
       holds where m in [1, 12] (its range)
       m == 2 ? 28 : m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 3… (1 more characters) at m = 1..12 is [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] (evaluated at each of the 12)
       bits [2*i, 2*i + 2) of 0x3bbeecc hold the value at m = i, less the least value: shifting right by that many bits times m and masking reads it
-      the read costs 6 under gt1030, the other layouts: 5-bit entries in a u64 from lo 7
+      the read costs 6 under gt1030, the other layouts: 5-bit entries in a u64 from lo 20.5
   cost 7   u8(0x3bbeecc >> (u32(m) << 1) & 3) + 28  packed table in one constant
   cost 8   [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] lookup table (baseline)
   [searched every term up to cost 5: 1398101 distinct columns, bank full; 'more' continues]
