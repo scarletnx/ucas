@@ -209,6 +209,11 @@ unit_text(struct sbuf *b, struct cf_unit *u, const char *path,
 	}
 }
 
+/*
+ * The minimal runtime's handlers (clang) and the full runtime's, which
+ * GCC calls (it has no minimal runtime): the same checks, the handlers
+ * taking the check's data and operands.  No runtime is linked.
+ */
 static const char *ub_handlers =
     "volatile int cf_ub;\n"
 #define H(x) "void __ubsan_handle_" x "_minimal(void) { cf_ub = 1; }\n" \
@@ -217,6 +222,17 @@ static const char *ub_handlers =
     H("negate_overflow") H("divrem_overflow") H("shift_out_of_bounds")
     H("float_cast_overflow")
 #undef H
+#define H2(x) "void __ubsan_handle_" x "(void *d, void *a, void *b) " \
+    "{ cf_ub = 1; }\n" \
+    "void __ubsan_handle_" x "_abort(void *d, void *a, void *b) " \
+    "{ cf_ub = 1; }\n"
+#define H1(x) "void __ubsan_handle_" x "(void *d, void *a) { cf_ub = 1; }\n" \
+    "void __ubsan_handle_" x "_abort(void *d, void *a) { cf_ub = 1; }\n"
+    H2("add_overflow") H2("sub_overflow") H2("mul_overflow")
+    H1("negate_overflow") H2("divrem_overflow") H2("shift_out_of_bounds")
+    H1("float_cast_overflow")
+#undef H2
+#undef H1
     ;
 
 static const struct cf_opts *H_o;
@@ -263,9 +279,9 @@ bench_bufs(struct sbuf *b, const struct tfn *t)
 			else
 				ct_str(&d, ct_unqual(et), "");
 			sb_printf(b, "\t\t\tstatic %s g%d[2][%d];\n\t\t\tfor (int q "
-			    "= 0; q < %d; q++) g%d[0][q] = g%d[1][q] = (%s)(rnd() >> "
-			    "(rnd() & 63));\n", d.p, j, BENCH_N + 64, BENCH_N + 64, j, j,
-			    d.p);
+			    "= 0; q < %d; q++) g%d[0][q] = g%d[1][q] = "
+			    "(%s)rnd_shr();\n", d.p, j, BENCH_N + 64, BENCH_N + 64, j,
+			    j, d.p);
 			free(d.p);
 		}
 	sb_puts(b, "\t\t\tfor (int run = 0; run < 15; run++) for (int v = 0; "
@@ -308,13 +324,20 @@ harness(struct sbuf *b, const struct tfn *tf, int ntf, int bench,
 	sb_puts(b, "static uint64_t rs = 0x9e3779b97f4a7c15ull;\n"
 	    "static uint64_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; "
 	    "rs ^= rs << 17; return rs; }\n"
+	    /* two draws in one expression come in an order C leaves to the
+	     * compiler: these take them in order, so every cc makes the
+	     * same inputs */
+	    "static uint64_t rnd_shr(void) { uint64_t v = rnd(); "
+	    "return v >> (rnd() & 63); }\n"
+	    "static uint64_t rnd_low(void) { uint64_t v = rnd(); "
+	    "return v & ((1ull << (rnd() % 64)) - 1); }\n"
 	    "static const int64_t edge[] = {0, 1, -1, 2, 3, 7, 8, 15, 16, 31, 32, "
 	    "33, 63, 64, 100, 127, 128, 255, 256, 1000, 32767, 32768, 65535, "
 	    "65536, 2147483647, -2147483647-1, 4294967295ll, "
 	    "9223372036854775807ll, -9223372036854775807ll-1, -2, -128, -256};\n"
 	    "#define NEDGE (int)(sizeof edge / sizeof edge[0])\n"
 	    "static int64_t pick(int i) { return i < NEDGE ? edge[i] : (i & 1) ? "
-	    "(int64_t)(rnd() & ((1ull << (rnd() % 64)) - 1)) : (int64_t)rnd(); }\n"
+	    "(int64_t)rnd_low() : (int64_t)rnd(); }\n"
 	    "static int cmpd(const void *a, const void *b) { double x = "
 	    "*(const double *)a, y = *(const double *)b; return (x > y) - "
 	    "(x < y); }\n");
@@ -388,7 +411,7 @@ harness(struct sbuf *b, const struct tfn *tf, int ntf, int bench,
 			case PK_PTR:
 			case PK_STR: {
 				sb_printf(b, "\t\t\tfor (int q = 0; q < 80; q++) b%d[0][q] = "
-				    "b%d[1][q] = (%s)(rnd() >> (rnd() & 63));\n", j, j,
+				    "b%d[1][q] = (%s)rnd_shr();\n", j, j,
 				    t->kind[j] == PK_STR ? "char" : "unsigned char");
 				/* past 80: a strided reader's elements (s[4i + 3] at
 				 * length 64), filled without the random sequence so
@@ -632,6 +655,27 @@ host_std(const struct cf_unit *u, char *std, char *stdg)
 	strcpy(stdg, c23 == 1 ? "-std=gnu2x" : "-std=gnu23");
 }
 
+/*
+ * UBSan's runtime flag for the original: clang's minimal runtime, or with
+ * a compiler that has none (GCC) the full runtime's handlers, recovering
+ * so that each check calls its handler and goes on (GCC's default).
+ */
+static const char *
+host_ubsan_rt(void)
+{
+	static int minimal = -1;
+	struct sbuf o = {0};
+	char *a[] = {"cc", "-fsanitize=signed-integer-overflow",
+	    "-fsanitize-minimal-runtime", "-x", "c", "-fsyntax-only",
+	    "/dev/null", NULL};
+
+	if (minimal < 0) {
+		minimal = run(a, &o) == 0;
+		free(o.p);
+	}
+	return minimal ? "-fsanitize-minimal-runtime" : "-fsanitize-recover=all";
+}
+
 static int
 check(struct cf_unit *u, const char *orig, const char *opt,
     const struct cf_opts *o, struct sbuf *rep, int bench, struct cf_result *r)
@@ -694,7 +738,7 @@ check(struct cf_unit *u, const char *orig, const char *opt,
 		char *a0[] = {"cc", std, "-O2", mflag, "-w",
 		    "-fsanitize=signed-integer-overflow,shift,integer-divide-by-zero,"
 		    "float-cast-overflow",
-		    "-fsanitize-minimal-runtime", "-c", p_u0, "-o", o0, NULL};
+		    (char *)host_ubsan_rt(), "-c", p_u0, "-o", o0, NULL};
 		char *a1[] = {"cc", std, "-O2", mflag, "-Wall", "-Wextra",
 		    "-Wno-unused-function", "-Wno-unused-parameter", "-c", p_u1,
 		    "-o", o1, NULL};
