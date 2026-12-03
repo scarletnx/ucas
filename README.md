@@ -24,6 +24,11 @@ and `make test` work with either (`BMAKE=/path/to/bmake`, flags in
 `BMAKEFLAGS`).  The Makefile asks glibc and musl for the POSIX and BSD
 names that FreeBSD shows by default (`-D_DEFAULT_SOURCE`).
 
+The goldens of `make test` are FreeBSD's, and some numeric lines differ
+on glibc.  The Linux CI builds with clang and GCC and runs the self-tests
+and `tools/smoke.sh ./ucas`, a set whose output is the same on each C
+library.
+
 License: GPL-3.0-or-later (COPYING).  src/snxglslc/ is ScarletNX's GLSL
 compiler, GPL-3.0-or-later as well; it is why ucas is GPLv3.
 

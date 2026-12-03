@@ -1,0 +1,42 @@
+name: linux
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [clang, gcc]
+    env:
+      CC: ${{ matrix.cc }}
+      BMAKE_VERSION: "20260912"
+      BMAKE_SHA256: b6bd32964cbe451be2838822c9d200b7c7e76a2a5947c03feb71dc6bd72988bd
+    steps:
+      - uses: actions/checkout@v7
+      # Ubuntu's bmake package lags the releases by years, so build the
+      # release the Linux port was tested with, and its mk files.  Its own
+      # unit tests run first and need bc.
+      - name: bmake
+        run: |
+          command -v bc >/dev/null || { sudo apt-get update && sudo apt-get install -y bc; }
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o bmake.tar.gz \
+            "https://www.crufty.net/ftp/pub/sjg/bmake-$BMAKE_VERSION.tar.gz"
+          echo "$BMAKE_SHA256  bmake.tar.gz" | sha256sum -c -
+          tar -xzf bmake.tar.gz
+          mkdir bmake-obj && cd bmake-obj
+          sh ../bmake/boot-strap --prefix="$RUNNER_TEMP/bmake-inst" op=install
+          echo "$RUNNER_TEMP/bmake-inst/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: make BMAKEFLAGS=-j4
+      - name: Self-tests
+        run: ./ucas --sat-selftest && ./ucas --sort-selftest
+      # The full make test compares exact output, and its goldens are
+      # FreeBSD's; this set's output is the same on each C library.
+      - name: Smoke set
+        run: tools/smoke.sh ./ucas
