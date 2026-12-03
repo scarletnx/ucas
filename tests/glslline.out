@@ -2,7 +2,7 @@
   top: called from a compute shader's main(), its arguments read from a buffer
   low: called from a compute shader's main(), its arguments read from a buffer
   optimized with spirv-opt -O (what follows is beyond that)
-> spvsimplify
+> spvsimplify nofile
 simplify: 70 SPIR-V instructions, 2 rewrites proved by SAT (bit-precise: equal for every input), 0 dead instructions removed
   integer arithmetic cost under gt1030 (each instruction once): 6 -> 3 (-50.0%)
   by kind:
@@ -15,4 +15,4 @@ simplify: 70 SPIR-V instructions, 2 rewrites proved by SAT (bit-precise: equal f
       ->  %55   (equals its operand; -1)
       (line 2, bytes.glsl:1: uint top(uint x) { return min(x >> 24u, 255u); })
   proved; the operands' definitions were expanded up to 16 levels, the rest (loads, loop phis, spec constants) are free inputs
-  wrote simplified.spvasm
+  (nofile: simplified.spvasm, 2208 bytes, checksum 1a2dde2a)
