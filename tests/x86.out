@@ -288,7 +288,7 @@ mca of d on skl (skylake)
     (inputs: instruction numbers; ' = from the previous iteration)
   port pressure: p0 22.00 p1 13.69 p5 13.69 p6 13.62
   bounds: critical path 38.00, ports 22.00 (p0), front end 10.75 (43 uops / 4)
-  simulated: 49.00 cycles, limited by the critical path
+  simulated: 38.00 cycles, limited by the critical path
 > mca d on zen4
 mca of d on zen4 (znver4)
   straight-line code: 7 instructions, 9 uops
@@ -303,7 +303,7 @@ mca of d on zen4 (znver4)
     (inputs: instruction numbers; ' = from the previous iteration)
   port pressure: ALU0 1.50 ALU1 11.00 ALU2 3.00 ALU3 1.50
   bounds: critical path 16.00, ports 11.00 (ALU1), front end 1.50 (9 uops / 6)
-  simulated: 25.00 cycles, limited by the critical path
+  simulated: 16.00 cycles, limited by the critical path
 > intrinsics
 2591 intrinsics; by feature: sse2 194 sse3 9 ssse3 15 sse4.1 46 sse4.2 5 popcnt 2 lzcnt 2 bmi 12 bmi2 8 avx 99 avx2 153 fma 30 pclmul 1 aes 5 adx 2 gfni 27 avx512f 1205 avx512bw 651 avx512dq 77 avx512vl 1204 avx512cd 18 avx512vbmi 12 avx512vpopcntdq 18 avx512bitalg 18 vpclmulqdq 2
 > intrinsics gfni

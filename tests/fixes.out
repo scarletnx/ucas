@@ -389,8 +389,8 @@ cost of g under gt1030: 33 (3 operations, shared subterms counted once)
 > wrap g
 wrap analysis of g:
   acos(x) + tanh(x)   (f32)
-      nnan holds (no NaN from non-NaN inputs)
-      ninf holds
+      nnan not proved: no NaN in the sampled points only
+      ninf not proved: no inf in the sampled points only
   end to end vs the real-number result: max abs error 2.05e-07, max rel error 1.13e-07, max 2 ulp
       worst relative error at x=-0.784826159
   sampled 65536 points (domain has 2127350989 points); not exhaustive

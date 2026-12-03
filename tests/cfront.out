@@ -497,6 +497,8 @@ optimised C:
   	return (int)((int32_t)(cf_tab2[((int64_t)(((int32_t)((uint32_t)(((int32_t)((uint32_t)((m)) - (uint32_t)(((int32_t)1))))) & (uint32_t)(((int32_t)11))))))]));
   }
 > c optimize cfront/k3.c nofile budget 120
+  requires: unspecified evaluation order of two side-effecting operands (line 8, C11 6.5p3): the value may depend on an order C does not fix
+  requires: unspecified evaluation order of two side-effecting operands (line 20, C11 6.5p3): the value may depend on an order C does not fix
 c optimize: 4 functions, 4 rewrites proved (4 exhaustive, 0 by SAT) for x86-64-v3
   estimated cost of the rewritten values on x86-64-v3: 100.8 -> 27.2 cycles
   engines: find 1
@@ -1409,14 +1411,17 @@ optimised C:
       store d[i64(i)] = t[idx[i] & 63] (i32, after 0 stores)
       leaves: 0 i: i32, 1 n: i32, 2 idx[i]: i32, 3 t[idx[i] & 63]: i32
 > c optimize cfront/vec.c nofile
-c optimize: 15 functions, 1 rewrite proved (1 exhaustive, 0 by SAT) for x86-64-v3
-  estimated cost of the rewritten values on x86-64-v3: 3.2 -> 1.2 cycles
+c optimize: 15 functions, 2 rewrites proved (1 exhaustive, 1 by SAT) for x86-64-v3
+  estimated cost of the rewritten values on x86-64-v3: 7.5 -> 3.5 cycles
   engines: find 1
   sat16 (line 33): exact
     proof: exhaustive (exhaustive: 65536 inputs); cost 3.2 -> 1.2
     engine: find; search: find: exact, verified below like every candidate
     before: s[i] * 2
     after:  (int)((int32_t)((uint32_t)(((int32_t)((s[i])))) + (uint32_t)(((int32_t)((s[i]))))))
+  iota (line 64): store 0: affine fit
+    proof: sat (proved by SAT: 65 AIG nodes, 0 conflicts; per stored value, over the loads); cost 4.2 -> 2.2 per element (loads and stores kept, in order)
+    before: d[i] = (uint32_t)i * 2u + 1u;
   saxpy (line 6): not lowered: line 6: the function does not return an integer or a float
   saxpy (line 8): proposed, not applied: 256-bit vectors, 8 lanes of 32 bits (avx); 8 lanes proved (8 equal DAGs, 0 exhaustive, 0 SAT); proof: lanes (each lane of each store proved equal to the scalar body); clang -O2 vectorises such loops itself: 'bench' measures against it, 'vectorize' applies
     code (not applied):
@@ -2130,7 +2135,9 @@ optimised C:
   void iota(uint32_t *d, int n)
   {
   	for (int i = 0; i < n; i++)
-  		d[i] = (uint32_t)i * 2u + 1u;
+  		{
+  		d[i] = (unsigned int)((uint32_t)((uint32_t)(((uint32_t)((uint32_t)(((uint32_t)((i)))) + (uint32_t)(((uint32_t)((i))))))) + (uint32_t)(((uint32_t)1u))));
+  	}
   }
   
   void shift_left(int *a, int n)

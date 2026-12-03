@@ -1042,6 +1042,11 @@ commands (F is a function name or an expression like isqrt(x: u4))
     [relative|absolute] [odd|even|nosym] [keep endpoints|x1, x2..]
     [weight W] [at c] [fma|nofma] [norefine] [list n] [name p] [c]
   approx more [n]
+  adamfit F [in a..b | x in a..b, y in c..d] [as f32|f64|real] [ops + - * /
+    fma sqrt exp log ...] [count n] [size n] [steps n] [lr r] [restarts n]
+    [wcost w] [werr w] [cref c] [budget n] [error e|ulp u] [auto] [list n]
+    [seed k] [seconds s] [name p] [nocert]   (F: ucas, or NAME of a ```c or
+    ```glsl block; integer results: fixed-point forms)
   animate [hillis|blelloch|sequential] scan [n N] [fps F] [seconds S]
     [random [seed K] | values a, b, ...] [f32] [MODEL] [to NAME]
   plot F, G ... [x in a..b] [y in c..d] [deriv] [tangent a] [logx|logy]
