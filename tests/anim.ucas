@@ -12,7 +12,7 @@ animate exec of u32 barrier(atomic_add_shared(x, 1) + x) * 2 nofile
 animate exec of signed 16-bit x*x - 3 lanes 32 nofile
 # no type given: u32, with a note (the bot asks)
 animate exec of (1 << x) + x nofile
-# live session 6: "^" in a bitwise expression
+# live session 6: "^" in a bitwise expression: power, as everywhere, with a note
 animate exec of 32-bit ((((1 << x) + x) ^ x) & x) + (y - z) nofile
 # session 9: the best approximation found, then its exec (lanes span the domain)
 animate exec of best found cos [-pi/2, pi/2] with crit + cheby poly nofile

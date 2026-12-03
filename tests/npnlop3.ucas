@@ -2,7 +2,7 @@
 # their NPN class (src/npn.c): each table written as an expression of its
 # 3 arguments, which gt1030's lop3 fusion covers once
 gates npn
-g(a: u32, b: u32, c: u32, d: u32) = ((a ^ b) & (c ^ d)) | (a & ~c & d)
+g(a: u32, b: u32, c: u32, d: u32) = ((a xor b) & (c xor d)) | (a & ~c & d)
 find g 1
 # at least two of four: 11 operations, 5 lop3 as written, 3 tables
 m(a: u32, b: u32, c: u32, d: u32) = (a & b) | (a & c) | (a & d) | (b & c) | (b & d) | (c & d)
