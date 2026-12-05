@@ -8,10 +8,15 @@
  *   cc -O2 -march=native -o x86bench tools/x86bench.c && ./x86bench
  *
  * Each line: class latency rthroughput.  Run by `x86 bench` (x86.c),
- * which compares with the table of the host's µarch.
+ * which compares with the table of the host's µarch.  The waits (pause,
+ * rdtsc, rdtscp, lfence) run back to back, so both columns are the one
+ * figure; mwaitx (a core with MONITORX) is the time its shortest timed
+ * wait takes, and how long a timer of 64000 ticks lasts.
  */
+#include <cpuid.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <x86intrin.h>
 
 #define N 4000
@@ -73,6 +78,45 @@ LAT(vfmadd, __m256i xa = _mm256_set1_epi32(0x3f800000), "vfmadd231ps %0, %0, %0\
     "+x"(xa))
 TP(vfmadd, XINIT, V8("vfmadd231ps"), X8)
 
+#define WAIT(name, body, ...) \
+static double wait_##name(void) { \
+	double m = 1e30; int k; \
+	for (k = 0; k < 20; k++) { \
+		uint64_t t0 = __rdtsc(); int i; \
+		for (i = 0; i < N / 16; i++) __asm__ volatile(R16(body) ::: __VA_ARGS__); \
+		m = best(m, (double)(__rdtsc() - t0) / N); } \
+	return m; }
+WAIT(pause, "pause\n", "memory")
+WAIT(rdtsc, "rdtsc\n", "rax", "rdx")
+WAIT(rdtscp, "rdtscp\n", "rax", "rdx", "rcx")
+WAIT(lfence, "lfence\n", "memory")
+
+static volatile uint64_t mwx_line[8] __attribute__((aligned(64)));
+
+static int
+cmp_u64(const void *a, const void *b)
+{
+	uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+	return (x > y) - (x < y);
+}
+
+/* the median time, in reference cycles, of an mwaitx whose timer is TICKS */
+static double
+mwaitx_ref(uint32_t ticks)
+{
+	uint64_t d[201];
+	int i;
+
+	for (i = 0; i < 201; i++) {
+		uint64_t t0 = __rdtsc();
+		__asm__ volatile("monitorx" : : "a"(mwx_line), "c"(0), "d"(0));
+		__asm__ volatile("mwaitx" : : "a"(0xf0), "b"(ticks), "c"(2));
+		d[i] = __rdtsc() - t0;
+	}
+	qsort(d, 201, sizeof d[0], cmp_u64);
+	return (double)d[100];
+}
+
 static double
 lat_div(void)
 {
@@ -109,5 +153,19 @@ main(void)
 	printf("vfmadd %.2f %.2f\n", lat_vfmadd() / s, tp_vfmadd() / s);
 	/* div chain: div + 3 single-cycle ops (mov, mov, or): subtract them */
 	printf("div64 %.2f -\n", lat_div() / s - 3);
+	printf("pause %.2f %.2f\n", wait_pause() / s, wait_pause() / s);
+	printf("rdtsc %.2f %.2f\n", wait_rdtsc() / s, wait_rdtsc() / s);
+	printf("rdtscp %.2f %.2f\n", wait_rdtscp() / s, wait_rdtscp() / s);
+	printf("lfence %.2f %.2f\n", wait_lfence() / s, wait_lfence() / s);
+	{
+		unsigned a, b, c, d;
+		if (__get_cpuid(0x80000001, &a, &b, &c, &d) && (c >> 29 & 1)) {
+			double w = mwaitx_ref(1) / s;
+			printf("mwaitx %.0f %.0f\n", w, w);
+			printf("# mwaitx: a timer of 64000 ticks lasted %.0f\n",
+			    mwaitx_ref(64000));
+		} else
+			printf("# mwaitx: not on this core (no MONITORX)\n");
+	}
 	return 0;
 }

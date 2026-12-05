@@ -22,6 +22,8 @@
  *      Lake) with rdtsc chains, `x86check bench` (README)
  *   E  an estimate: no published figure for this exact form; taken from
  *      the closest form and marked so
+ *   H  measured with tools/x86bench.c on a Ryzen 5 7500F (Zen 4) under
+ *      Linux, every column the bench gives
  *
  * The rows were transcribed by hand from those tables (not scraped), and
  * rounded where a form has a data-dependent range (div: the typical
@@ -193,6 +195,7 @@ const char *const xc_name[XC_N] = {
 	"div r32", "div r64", "popcnt", "andn", "pext", "cmov", "setcc",
 	"adc", "jcc", "load", "store", "crc32", "lock add", "call libm",
 	"cvtsi2ss", "cvttss2si", "movd r,x", "movd x,r",
+	"pause", "rdtsc", "rdtscp", "lfence", "mwaitx",
 	"vpaddd", "vpminsd", "vpslld", "vpsllw x", "vpshufb", "vpermd",
 	"vpblendd", "vpblendvb", "vpmullw", "vpmulld", "vpmullq", "vpsadbw",
 	"vpcmpgtq", "vpmovmskb", "vptest", "vpextrd", "vpinsrd", "vpmovzx",
@@ -233,6 +236,11 @@ const char *const xc_desc[XC_N] = {
 	"cvttss2si cvttsd2si cvtss2si",
 	"movd/movq r, xmm",
 	"movd/movq xmm, r",
+	"pause (one turn of a spin-wait loop)",
+	"rdtsc (not ordered with the code around it)",
+	"rdtscp (after the instructions before it)",
+	"lfence (orders an rdtsc after the code before it)",
+	"monitorx mwaitx with its timer (AMD): its shortest timed wait",
 	"paddb/w/d/q psub pand pandn por pxor",
 	"pcmpeq pcmpgt(b/w/d) pmin pmax pabs pavg padds paddus psign",
 	"psll/psrl/psra by an immediate; vpsllv/vpsrlv/vpsrav",
@@ -339,6 +347,11 @@ static const struct xrow rows[] = {
 	S(CVTF2I, 6, 1, 2, "015", 'U')
 	S(MOVX2G, 2, 1, 1, "0", 'U')
 	S(MOVG2X, 2, 1, 1, "5", 'U')
+	/* microcoded: the throughput column bounds them, the ports are the ALUs */
+	S(PAUSE, 140, 140, 4, "0156", 'U')
+	S(RDTSC, 25, 25, 18, "0156", 'U')
+	S(RDTSCP, 32, 32, 20, "0156", 'U')
+	S(LFENCE, 4, 4, 2, "0156", 'U')
 	S(VALU, 1, 0.33f, 1, "015", 'M')
 	S(VALU01, 1, 0.5, 1, "01", 'U')
 	S(VSHIFT, 1, 0.5, 1, "01", 'U')
@@ -438,6 +451,10 @@ static const struct xrow rows[] = {
 	G(CVTF2I, 6, 1, 2, "015", 'U')
 	G(MOVX2G, 3, 1, 1, "0", 'U')
 	G(MOVG2X, 3, 1, 1, "5", 'U')
+	G(PAUSE, 160, 160, 7, "0156a", 'U')
+	G(RDTSC, 26, 26, 15, "0156a", 'U')
+	G(RDTSCP, 33, 33, 23, "0156a", 'U')
+	G(LFENCE, 12, 12, 4, "0156a", 'U')
 	G(VALU, 1, 0.33f, 1, "015", 'U')
 	G(VALU01, 1, 0.5, 1, "01", 'U')
 	G(VSHIFT, 1, 0.5, 1, "01", 'U')
@@ -540,6 +557,16 @@ static const struct xrow rows[] = {
 	Z(CVTF2I, 5, 1, 2, "9ab", 'D')
 	Z(MOVX2G, 3, 1, 1, "b", 'D')
 	Z(MOVG2X, 3, 1, 1, "b", 'D')
+	/* uops.info's 65, 35 and 65 measure the same with x86bench; its lfence
+	   reads 10, x86bench 17 (Linux).  mwaitx: a timer of T ticks lasts
+	   about T/1.9 for long T on this core, not T, and never less than about
+	   1100 cycles, so a loop on rdtsc turns once per 1100 (uops not
+	   measured) */
+	Z(PAUSE, 65, 65, 8, "0123", 'U')
+	Z(RDTSC, 35, 35, 46, "0123", 'U')
+	Z(RDTSCP, 65, 65, 46, "0123", 'U')
+	Z(LFENCE, 17, 17, 1, "0123", 'H')
+	Z(MWAITX, 1100, 1100, 1, "0123", 'H')
 	Z(VALU, 1, 0.25, 1, "789a", 'D')
 	Z(VALU01, 1, 0.25, 1, "789a", 'D')
 	Z(VSHIFT, 1, 0.5, 1, "89", 'D')
@@ -642,6 +669,7 @@ xsrc_text(char src)
 	case 'V': return "derived from the ymm form";
 	case 'Z': return "Zen 1+/2/3: latency measured with x86bench, "
 	    "other columns estimated from Zen 4";
+	case 'H': return "measured with x86bench on a Ryzen 5 7500F (Zen 4)";
 	}
 	return "?";
 }
@@ -778,6 +806,20 @@ x86_init(void)
 	ZL(UA_ZEN3, VFADD, 3); ZL(UA_ZEN3, VFMA, 4); ZL(UA_ZEN3, VMULLD, 3);
 	ZL(UA_ZEN3, LOAD, 4);
 #undef ZL
+	/* the waits on Zen+, 2 and 3: uops.info, every column (Zen+'s pause is 3
+	   cycles, not 65); mwaitx stays Zen 4's, unmeasured there */
+#define ZU(ua, c, l, u) do {							\
+		X[ua][XC_##c][VW_X].lat = X[ua][XC_##c][VW_X].rtp = (l);	\
+		X[ua][XC_##c][VW_X].uops = (u);					\
+		X[ua][XC_##c][VW_X].src = 'U';					\
+	} while (0)
+	ZU(UA_ZEN1, PAUSE, 3, 8); ZU(UA_ZEN1, RDTSC, 37, 37);
+	ZU(UA_ZEN1, RDTSCP, 65, 37); ZU(UA_ZEN1, LFENCE, 17, 1);
+	ZU(UA_ZEN2, PAUSE, 65, 8); ZU(UA_ZEN2, RDTSC, 37, 37);
+	ZU(UA_ZEN2, RDTSCP, 68, 37); ZU(UA_ZEN2, LFENCE, 11, 1);
+	ZU(UA_ZEN3, PAUSE, 65, 9); ZU(UA_ZEN3, RDTSC, 36, 44);
+	ZU(UA_ZEN3, RDTSCP, 70, 44); ZU(UA_ZEN3, LFENCE, 10, 1);
+#undef ZU
 	for (ua = 0; ua < UA_V2; ua++) {
 		int avx512 = (uarchs[ua].feat & XB(XF_AVX512F)) != 0;
 		for (c = 1; c < XC_N; c++) {
@@ -1033,7 +1075,7 @@ cmd_xmodel(int ua)
 	rep_end();
 	printf("  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 "
 	    "SOG, M measured here, E estimate, V derived from ymm, G worst of "
-	    "the level's cores\n");
+	    "the level's cores, H measured on a Ryzen 5 7500F\n");
 	sb_clear(&b);
 	model_text(&b, ua);
 	printf("  as a ucas cost model (scalar latencies; see `models`):\n");
