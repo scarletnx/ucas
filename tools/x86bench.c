@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <x86intrin.h>
 
 #define N 4000
@@ -138,7 +139,17 @@ lat_div(void)
 int
 main(void)
 {
-	double s = lat_add();	/* reference cycles per core cycle */
+	double s;
+	struct timespec a, b;
+
+	/* a core still asleep measures the add chain slow and halves every
+	   figure (an i3-10100T's first run: scale 1.88, pause 70): 0.2 s of
+	   work first */
+	clock_gettime(CLOCK_MONOTONIC, &a);
+	do
+		clock_gettime(CLOCK_MONOTONIC, &b);
+	while ((b.tv_sec - a.tv_sec) * 1000000000L + (b.tv_nsec - a.tv_nsec) < 200000000L);
+	s = lat_add();	/* reference cycles per core cycle */
 
 	printf("scale %.4f\n", s);
 	printf("add %.2f %.2f\n", lat_add() / s, tp_add() / s);
