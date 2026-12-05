@@ -41,10 +41,10 @@ model skl (skylake): Intel Skylake/Kaby/Coffee Lake client core (this host's i5-
   cvttss2si       6     1  2 p015      [U]
   movd r,x        2     1  1 p0        [U]
   movd x,r        2     1  1 p5        [U]
-  pause         140   140  4 p0156     [U]
-  rdtsc          25    25 18 p0156     [U]
-  rdtscp         32    32 20 p0156     [U]
-  lfence          4     4  2 p0156     [U]
+  pause         154   154  4 p0156     [H]
+  rdtsc          25    25 18 p0156     [H]
+  rdtscp         32    32 20 p0156     [H]
+  lfence        4.6   4.6  2 p0156     [H]
   vpaddd          1  0.33  1 p015        1  0.33  1 p015      [M]
   vpminsd         1   0.5  1 p01         1   0.5  1 p01       [U]
   vpslld          1   0.5  1 p01         1   0.5  1 p01       [U]
@@ -86,7 +86,7 @@ model skl (skylake): Intel Skylake/Kaby/Coffee Lake client core (this host's i5-
   vpmaskmovd ld    8   0.5  2 p01235      8   0.5  2 p01235    [U]
   vpmaskmovd st    1     1  3 p0457       1     1  3 p0457     [U]
   vpbroadcastd r    3     1  2 p5          3     1  2 p5        [U]
-  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 SOG, M measured here, E estimate, V derived from ymm, G worst of the level's cores, H measured on a Ryzen 5 7500F
+  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 SOG, M measured here, E estimate, V derived from ymm, G worst of the level's cores, H measured on a machine x86data.c names
   as a ucas cost model (scalar latencies; see `models`):
     model skl {
       iadd: 1, logic: 1, shift: 1, imul: 3, idiv: 36, idivk: 5, cmp: 1,
@@ -179,7 +179,7 @@ model x86v4 (x86-64-v4): generic x86-64-v4 (AVX-512 F/BW/CD/DQ/VL): the worst of
   vpmaskmovd ld    8   0.5  2 p01235      8   0.5  2 p01235      8     1  2 p0235     [G]
   vpmaskmovd st    1     6  3 p0457       1     6  3 p0457       1    12  3 p0457     [G]
   vpbroadcastd r    4     1  1 p5          4     1  1 p5          4     2  1 p5        [G]
-  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 SOG, M measured here, E estimate, V derived from ymm, G worst of the level's cores, H measured on a Ryzen 5 7500F
+  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 SOG, M measured here, E estimate, V derived from ymm, G worst of the level's cores, H measured on a machine x86data.c names
   as a ucas cost model (scalar latencies; see `models`):
     model x86v4 {
       iadd: 1, logic: 1, shift: 1, imul: 3, idiv: 36, idivk: 5, cmp: 1,

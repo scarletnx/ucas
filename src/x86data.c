@@ -22,8 +22,8 @@
  *      Lake) with rdtsc chains, `x86check bench` (README)
  *   E  an estimate: no published figure for this exact form; taken from
  *      the closest form and marked so
- *   H  measured with tools/x86bench.c on a Ryzen 5 7500F (Zen 4) under
- *      Linux, every column the bench gives
+ *   H  measured with tools/x86bench.c on a machine of ours, which the
+ *      row's comment names, every column the bench gives
  *
  * The rows were transcribed by hand from those tables (not scraped), and
  * rounded where a form has a data-dependent range (div: the typical
@@ -347,11 +347,16 @@ static const struct xrow rows[] = {
 	S(CVTF2I, 6, 1, 2, "015", 'U')
 	S(MOVX2G, 2, 1, 1, "0", 'U')
 	S(MOVG2X, 2, 1, 1, "5", 'U')
-	/* microcoded: the throughput column bounds them, the ports are the ALUs */
-	S(PAUSE, 140, 140, 4, "0156", 'U')
-	S(RDTSC, 25, 25, 18, "0156", 'U')
-	S(RDTSCP, 32, 32, 20, "0156", 'U')
-	S(LFENCE, 4, 4, 2, "0156", 'U')
+	/* microcoded: the throughput column bounds them, the ports are the ALUs.
+	   x86bench on an i3-7020U (Kaby Lake, Linux): pause 140.3, rdtsc 25.0,
+	   rdtscp 32.1, lfence 4.4; on an i3-10100T (Comet Lake, FreeBSD):
+	   153.8, 25.0, 32.1, 4.6. The row takes the dearer of the two (uops.info:
+	   Skylake's pause 140, Coffee Lake's 152.5). An i3-5005U (Broadwell, no
+	   model here) gave 9.5, 24.0, 30.0, 4.4: PAUSE grew with Skylake */
+	S(PAUSE, 154, 154, 4, "0156", 'H')
+	S(RDTSC, 25, 25, 18, "0156", 'H')
+	S(RDTSCP, 32, 32, 20, "0156", 'H')
+	S(LFENCE, 4.6f, 4.6f, 2, "0156", 'H')
 	S(VALU, 1, 0.33f, 1, "015", 'M')
 	S(VALU01, 1, 0.5, 1, "01", 'U')
 	S(VSHIFT, 1, 0.5, 1, "01", 'U')
@@ -557,7 +562,8 @@ static const struct xrow rows[] = {
 	Z(CVTF2I, 5, 1, 2, "9ab", 'D')
 	Z(MOVX2G, 3, 1, 1, "b", 'D')
 	Z(MOVG2X, 3, 1, 1, "b", 'D')
-	/* uops.info's 65, 35 and 65 measure the same with x86bench; its lfence
+	/* uops.info's 65, 35 and 65 measure the same with x86bench (a Ryzen 5
+	   7500F, Linux); its lfence
 	   reads 10, x86bench 17 (Linux).  mwaitx: a timer of T ticks lasts
 	   about T/1.9 for long T on this core, not T, and never less than about
 	   1100 cycles, so a loop on rdtsc turns once per 1100 (uops not
@@ -669,7 +675,7 @@ xsrc_text(char src)
 	case 'V': return "derived from the ymm form";
 	case 'Z': return "Zen 1+/2/3: latency measured with x86bench, "
 	    "other columns estimated from Zen 4";
-	case 'H': return "measured with x86bench on a Ryzen 5 7500F (Zen 4)";
+	case 'H': return "measured with x86bench on a machine of ours (the row's comment names it)";
 	}
 	return "?";
 }
@@ -1075,7 +1081,7 @@ cmd_xmodel(int ua)
 	rep_end();
 	printf("  sources: U uops.info, A Agner Fog, I Intel manual, D AMD Zen 4 "
 	    "SOG, M measured here, E estimate, V derived from ymm, G worst of "
-	    "the level's cores, H measured on a Ryzen 5 7500F\n");
+	    "the level's cores, H measured on a machine x86data.c names\n");
 	sb_clear(&b);
 	model_text(&b, ua);
 	printf("  as a ucas cost model (scalar latencies; see `models`):\n");
