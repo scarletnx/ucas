@@ -5,7 +5,8 @@
  * a fixed architected frequency (cntfrq_el0), so each figure is scaled by a
  * 1-cycle add chain measured the same way.
  *
- *   cc -O2 -march=native -o armbench tools/armbench.c && ./armbench
+ *   gcc -O2 -march=native -o armbench tools/armbench.c && ./armbench
+ *   clang -O2 -mcpu=native -o armbench tools/armbench.c && ./armbench
  *   cc -O2 -o armbench tools/armbench.c && ./armbench
  *
  * Each line: class latency rthroughput (or '-' when omitted).  SVE and SVE2
@@ -402,7 +403,15 @@ has_sve(void)
 #endif
 }
 
-__attribute__((noinline, target("+sve")))
+#ifdef __clang__
+#define SVE_ATTR __attribute__((noinline, target("sve")))
+#define SVE2_ATTR __attribute__((noinline, target("sve2")))
+#else
+#define SVE_ATTR __attribute__((noinline, target("+sve")))
+#define SVE2_ATTR __attribute__((noinline, target("+sve2")))
+#endif
+
+SVE_ATTR
 static unsigned long
 sve_vl_bits(void)
 {
@@ -569,8 +578,6 @@ sve_vl_bits(void)
 	"tbl z22.b, {z24.b}, z22.b\n\t" \
 	"tbl z23.b, {z24.b}, z23.b\n\t"
 
-#define SVE_ATTR __attribute__((noinline, target("+sve")))
-
 #define SVE_BENCH(name, init_lat, body_lat, init_tp, body_tp) \
 	BENCH_FN(SVE_ATTR, lat_##name, init_lat, body_lat, N * 16.0, SVE_CLOB) \
 	BENCH_FN(SVE_ATTR, tp_##name, init_tp, body_tp, N * 16.0 * 16, SVE_CLOB)
@@ -708,8 +715,6 @@ has_sve2(void)
 	"tbl z21.b, {z24.b, z25.b}, z21.b\n\t" \
 	"tbl z22.b, {z24.b, z25.b}, z22.b\n\t" \
 	"tbl z23.b, {z24.b, z25.b}, z23.b\n\t"
-
-#define SVE2_ATTR __attribute__((noinline, target("+sve2")))
 
 #define SVE2_BENCH(name, init_lat, body_lat, init_tp, body_tp) \
 	BENCH_FN(SVE2_ATTR, lat_##name, init_lat, body_lat, N * 16.0, SVE_CLOB) \
