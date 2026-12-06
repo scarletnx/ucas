@@ -91,11 +91,11 @@ find k10: 1024 points (sampled; matches verified on the whole domain), computing
   derived, but not cheaper under gt1030 (cost 38, as written 30): the divisibility test c % 10 == 1 as a multiply, a rotation and a compare
   derived, but not cheaper under gt1030 (cost 38, as written 30): the divisibility test c % 10 == 0 as a multiply, a rotation and a compare
   rewrites the model prices lower (each derived, with what it holds under):
-  cost 19  int(0x5575554526 >> (u64(c % 10) << 2) & 15) the map c % 10 == 0 ? 6 : c % 10 == 1 ? 2 : c % 10 == 7 ? 7 : c % 10… (13 more characters) of c % 10 as a table in one u64 constant (10 entries of 4 bits) (derived; checked by SAT)
+  cost 20  int(0x2df6d956 >> 3(c % 10) & 7)         the map c % 10 == 0 ? 6 : c % 10 == 1 ? 2 : c % 10 == 7 ? 7 : c % 10… (13 more characters) of c % 10 as a table in one constant (10 entries of 3 bits) (derived; checked by SAT)
       holds where c % 10 in [0, 9] (interval arithmetic over the parameters' ranges)
       c % 10 == 0 ? 6 : c % 10 == 1 ? 2 : c % 10 == 7 ? 7 : c % 10… (13 more characters) at c % 10 = 0..9 is [6, 2, 5, 4, 5, 5, 5, 7, 5, 5] (evaluated at each of the 10)
-      bits [4*i, 4*i + 4) of 0x5575554526 hold the value at c % 10 = i: shifting right by that many bits times c % 10 and masking reads it
-      the read costs 5 under gt1030, the other layouts: 4-bit entries less the least value in a u64 6, 3-bit entries less the least value 7, 3-bit entries 6
+      bits [3*i, 3*i + 3) of 0x2df6d956 hold the value at c % 10 = i: shifting right by that many bits times c % 10 and masking reads it
+      the read costs 6 under gt1030, the other layouts: 4-bit entries less the least value in a u64 8, 3-bit entries less the least value 7, 4-bit entries in a u64 7
   nothing new up to cost 3 (term bank full)
   [searched every term up to cost 3: 16384 distinct columns, bank full; 'more' continues]
 > model dear64 : gt1030 { shift64: 6 }
