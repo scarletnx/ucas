@@ -1,0 +1,9 @@
+# measured on the AMD Radeon RX 9070 XT (RADV GFX1201, RDNA4/Navi 48) by tests/rx9070xt/run.py
+model rx9070xt_measured {
+  iadd: 2.00, logic: 0.09, shift: 2.00, imul: 8.15, idiv: 61.08,
+  idivk: 12.77, cmp: 4.38, select: 0.98, minmax: 2.15, bitcnt: 0.02,
+  conv: 2.58, bitcast: 0.00, fadd: 1.00, fmul: 1.00, fdiv: 7.17, fsqrt: 7.78,
+  ftrans: 7.76, fpow: 8.39, f64: 24.22, load: 5.53, branch: 5.99,
+  diverge: 16.46, barrier: 12.69, atomic_shared: 18.19, atomic_global: 35.87,
+  store: 25.40
+}

@@ -29,5 +29,6 @@ tests/*.snip
 snippets/*.snip
 # shaderperf 32 MiB clock-dump buffers: fixed-size allocs; processed latency numbers are in results/pass*/results.json.
 tests/rx9060xt/results/**/*.bin
+tests/rx9070xt/results/**/*.bin
 # python bytecode caches
 __pycache__/

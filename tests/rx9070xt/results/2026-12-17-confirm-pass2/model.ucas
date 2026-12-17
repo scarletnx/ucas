@@ -1,0 +1,4 @@
+# measured on the AMD Radeon RX 9070 XT (RADV GFX1201, RDNA4/Navi 48) by tests/rx9070xt/run.py
+model rx9070xt_measured {
+  iadd: 1.94, fadd: 1.00, f64: 27.80, load: 5.51, atomic_global: 38.13
+}

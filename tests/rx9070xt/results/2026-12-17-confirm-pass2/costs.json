@@ -1,0 +1,20 @@
+{
+ "fadd": 1.0,
+ "iadd": 1.9377137813086176,
+ "f64": 27.802833078101074,
+ "x_f64div": 97.83211501878473,
+ "x_load_dram": 82.00891316587689,
+ "load": 5.514237915531792,
+ "atomic_global": 38.12642186189079,
+ "x_atomic_global_same": 123.08282702438149,
+ "_from": {
+  "fadd": "fadd (the reference)",
+  "iadd": "iadd",
+  "f64": "dadd",
+  "x_f64div": "ddiv",
+  "x_load_dram": "load_dram",
+  "load": "load_l2",
+  "atomic_global": "atomic_global",
+  "x_atomic_global_same": "atomic_global_same"
+ }
+}
