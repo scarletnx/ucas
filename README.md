@@ -2942,6 +2942,7 @@ it out, `cost` says it is not available, and `all: v` does not set it;
 |---|---|---|
 | gt1030 | dot4x8 1, dot4x8sat 6.5 | measured (tests/gt1030: udot4x8 + iadd 2.14, sdot4x8 + iadd 2.00, udot4x8sat 6.47: DP4A has no saturation, the driver emulates it); sudot4x8 is the same instruction, not measured apart |
 | sm75 (Turing) | dot4x8 1, dot4x8sat 6.5 | estimates: the CUDA guide's throughput table for the classes it covers (int 64/clk as fp32, so imul 1; SFU and conversions 16), the rest gt1030's; IDP4A at the IMAD rate, no saturating form |
+| tu104 (Tesla T4, sm_75) | dot4x8 0.50, dot4x8sat 6.15 | measured (tests/tu104: udot4x8 + iadd 1.01, sdot4x8 + iadd 1.02, udot4x8sat 6.15) |
 | sm86 (Ampere GA10x) | dot4x8 2, dot4x8sat 13 | estimates: fp32 128/clk, the integer pipe 64, so every integer class is 2 |
 | rdna2 (AMD gfx10.3) | udot4x8, sdot4x8, udot8x4, sdot8x4 1, their sat forms 1 | estimates from AMD's ISA guide: full-rate v_dot4/v_dot8 with a clamp bit; no mixed signedness, no 2 x 16 |
 | glc, rpl, zen4 | sudot4x8, sdot2x16 and their sat forms | estimates: vpdpbusd (u8 x s8) and vpdpwssd (s16 x s16) of AVX-VNNI / AVX512-VNNI, priced as movd + the published latency + movd |
@@ -3209,7 +3210,7 @@ request, since a shader's registers decide it more than the card; under
 a model with no latencies the word changes nothing and a note says so.
 `latency none` takes a parent's back.  None of the prelude's models
 lists latencies yet, so their prices are the throughput's, as they were:
-tests/gt1030, tests/ga104 and tests/vangogh report the SM clocks of a
+tests/gt1030, tests/ga104, tests/tu104 and tests/vangogh report the SM clocks of a
 dependent step (the `lat` column) for the ALU's classes, the loads' wait
 for the gt1030 probe (`--only 'lat_*'`), and the occupancy of each card
 is its calibration's to say.  Under `model lat : gt1030 { latency
