@@ -1,6 +1,6 @@
 > f(x: f32) = x*x
 > use unknownmodel
-40_cm14_model_use_unknown.ucas:2:5: error: unknown model 'unknownmodel' (the models: gt1030, sm75, sm86, rdna2, gfx902, gfx90c, gp107, ga104, vangogh, mali_g715, skl, skx, glc, rpl, zen2, zen1, zen3, zen4, x86v2, x86v3, x86v4)
+40_cm14_model_use_unknown.ucas:2:5: error: unknown model 'unknownmodel' (the models: gt1030, sm75, sm86, rdna2, gfx902, gfx90c, gp107, ga104, tu104, vangogh, mali_g715, skl, skx, glc, rpl, zen2, zen1, zen3, zen4, x86v2, x86v3, x86v4)
     use unknownmodel
         ^
 > cost f

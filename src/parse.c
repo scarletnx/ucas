@@ -2859,6 +2859,47 @@ static const char prelude[] =
     "  sg_scan: 41.15, sg_deriv: 6.98\n"
     "}\n"
     /*
+     * NVIDIA TU104 (Tesla T4, sm_75), measured through SPIR-V by
+     * tests/tu104 with snx-shaderperf: issue cost per warp instruction
+     * relative to fadd, from throughput with the SMs full, the mean of
+     * two runs of the whole corpus (every class within 3 percent of
+     * itself but branch, 1.03 and 1.20).  The parent sm75 supplies the
+     * fusions and bitcast.  The fit differs from sm75's estimates:
+     * integer add costs half an fadd (0.51), logic and min/max 1.49, not 1,
+     * division by a constant 2.62, not 8.75, select 0.81, not 1.625, a
+     * uniform branch 1.11, not 6.25, a divergent one 5.63 more, not
+     * 14.375, a global atomic 24.51, not 50.
+     *
+     * The memory kinds, the subgroup operations, the dot products and
+     * the signed division and remainders are the runs' too, mapped as
+     * ga104 maps its own; dot4x8 is udot4x8 less its add, dot4x8sat the
+     * whole test (the driver emulates it: IDP4A has no saturating form).
+     * The ballot fits below zero (-0.17) and is priced 0.  The f16 round
+     * trip of an fadd's operand measured 1.00 with its fadd: this driver
+     * drops it, as GP108's does.  Latencies in SM clocks are in the test
+     * report.
+     */
+    "model tu104 : sm75 {\n"
+    "  iadd: 0.51, logic: 1.49, shift: 1.00, imul: 0.99, idiv: 25.16, idivk: 2.62,\n"
+    "  cmp: 1.19, select: 0.81, minmax: 1.49, bitcnt: 3.49, conv: 2.98,\n"
+    "  fadd: 1, fmul: 0.99, fdiv: 3.02, fsqrt: 3.98, ftrans: 3.98, fpow: 7.95,\n"
+    "  f64: 37.37, load: 6.08, branch: 1.11, diverge: 5.63, barrier: 5.61,\n"
+    "  atomic_shared: 5.86, atomic_global: 24.51, store: 14.51,\n"
+    "  sdiv: 28.24, sdivk: 17.93, irem: 25.47, iremk: 3.63,\n"
+    "  dot4x8: 0.50, dot4x8sat: 6.15,\n"
+    "  load_shared: 3.49, store_shared: 3.50, bank_conflict: 3.98,\n"
+    "  load_ubo: 11.08, load_ubo_div: 233.50,\n"
+    "  load_stream: 76.05, store_stream: 22.23,\n"
+    "  atomic_shared_same: 55.02, atomic_shared_f: 17.23,\n"
+    "  atomic_global_f: 182.42, atomic_global_64: 206.40,\n"
+    "  atomic_global_cas: 153.45, atomic_global_stream: 150.70,\n"
+    "  tex_fetch: 11.77, tex_sample: 13.27, tex_sample_f32: 33.88,\n"
+    "  image_load: 15.51,\n"
+    "  sg_ballot: 0, sg_vote: 0.50, sg_add: 41.00, sg_shuffle: 3.99,\n"
+    "  sg_scan: 51.47, sg_deriv: 3.05\n"
+    "  folds f32 -> f16 -> f32\n"
+    "}\n"
+    /*
      * AMD VANGOUGH (Steam Deck, gfx10.3 / RDNA2), measured through
      * SPIR-V by tests/vangogh with snx-shaderperf (Mesa 26.x, RADV):
      * issue cost per wave instruction relative to fadd, from throughput

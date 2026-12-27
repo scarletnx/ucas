@@ -44,7 +44,7 @@ cost of f under mine: 1 (2 operations, shared subterms counted once)
   fused by the model (one instruction for several operations):
     imad             1 x 1     = 1  (a*b + c; saves 1)
 > use nosuch
-06_cost_models.ucas:16:5: error: unknown model 'nosuch' (the models: gt1030, sm75, sm86, rdna2, gfx902, gfx90c, gp107, ga104, vangogh, mali_g715, skl, skx, glc, rpl, zen2, zen1, zen3, zen4, x86v2, x86v3, x86v4, mine)
+06_cost_models.ucas:16:5: error: unknown model 'nosuch' (the models: gt1030, sm75, sm86, rdna2, gfx902, gfx90c, gp107, ga104, tu104, vangogh, mali_g715, skl, skx, glc, rpl, zen2, zen1, zen3, zen4, x86v2, x86v3, x86v4, mine)
     use nosuch
         ^
 > use zen4
